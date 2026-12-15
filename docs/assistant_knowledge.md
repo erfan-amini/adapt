@@ -71,7 +71,17 @@ and name at the top of the sidebar returns to the landing page.
 - Data and settings: per-community settings (BFE, elevation shortfall rule,
   mobile-homes flag, password protection, present-day flood levels for the
   home report, description), inventory upload or Google Sheet pull with
-  column mapping, water-level upload, curve tables.
+  column mapping, water-level upload, curve tables. Its "Building values
+  (MOCEJ)" tab (NYC locations with a value kit, now Hamilton and Howard
+  Beach) values every building in the inventory with one Run button, using
+  MOCEJ method 2: the average sale price per sq ft of homes sold nearby, from
+  NYC Department of Finance sales records, times the lot's floor area (PLUTO),
+  less land (NYC Finance market values) and NSI wear; content = half. Same
+  rules as the 🏙 button in Building attribute data (adapt_core/nyc_values.py).
+  1-3 family homes only (classes A, B, C0); it lists why every other building
+  is not valued, flags buildings to check, and saves into the inventory file
+  (fill missing values only, or replace all) with a backup. It never writes
+  to the Google Sheet.
 - Building attribute data (formerly NSI survey tool): the field survey tool for checking building attributes
   (Google Street View based). Where data/_survey/<slug>_ground_3dep.csv exists
   (now Hamilton and Howard Beach), it flags ground elevations against USGS 3DEP

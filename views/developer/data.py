@@ -306,7 +306,8 @@ def render(ctx):
     # ---- building inventory ---------------------------------------------
     st.subheader("Building inventory (NSI)")
     curves = _curves_or_none()
-    t_up, t_sheet, t_edit = st.tabs(["⬆️ Upload a file", "📄 Pull from Google Sheet", "✏️ View and edit"])
+    t_up, t_sheet, t_edit, t_val = st.tabs(["⬆️ Upload a file", "📄 Pull from Google Sheet", "✏️ View and edit",
+                                            "🏙 Building values (MOCEJ)"])
 
     with t_up:
         st.caption("Accepted: .xlsx or .csv with columns " + ", ".join(NSI_REQUIRED) +
@@ -386,6 +387,11 @@ def render(ctx):
                     st.success(f"Saved {os.path.relpath(p, C.APP_ROOT)}. Re-run the model to update results.")
             st.download_button("Download current inventory (.xlsx)", data=open(nsi_path, "rb").read(),
                                file_name=os.path.basename(nsi_path), key="nsi_dl")
+
+    with t_val:
+        from views.developer import values as _values
+        _values.render_tab(slug, cfg, status["nsi"]["path"], status["nsi"]["exists"],
+                           lambda df: _save_nsi(df, folder, slug))
 
     # ---- water levels -----------------------------------------------------
     st.subheader("Monte Carlo water levels")
