@@ -141,7 +141,7 @@ def footprints(west, south, east, north):
     fp = pd.DataFrame(rows)
     if fp.empty:
         return pd.DataFrame(columns=["bin", "bbl", "lot_bbl", "shape_area", "rings"])
-    for c in ("bin", "mappluto_bbl", "base_bbl"):
+    for c in ("the_geom", "bin", "mappluto_bbl", "base_bbl", "shape_area"):
         if c not in fp:
             fp[c] = None
     # Lot number: mappluto_bbl, else base_bbl (as the 🏙 button does). The lot's
@@ -203,9 +203,12 @@ def lot_records(bbls):
         _chunks(bbls)))
     if pl.empty:
         return pd.DataFrame(columns=cols)
+    for c in ("bldgclass", "bldgarea", "yearbuilt", "bsmtcode"):
+        if c not in pl:
+            pl[c] = np.nan
     pl["bbl"] = pd.to_numeric(pl["bbl"], errors="coerce").astype("Int64").astype(str)
     for c in ("bldgarea", "yearbuilt", "bsmtcode"):
-        pl[c] = pd.to_numeric(pl.get(c), errors="coerce")
+        pl[c] = pd.to_numeric(pl[c], errors="coerce")
     pl = pl.drop_duplicates("bbl")
 
     # NYC Finance: the lot's latest record (year, then period), as the 🏙 button does.
@@ -223,7 +226,7 @@ def lot_records(bbls):
         dv = pd.DataFrame()
     if not dv.empty:
         for c in ("year", "period", "curmktland", "curmkttot"):
-            dv[c] = pd.to_numeric(dv[c], errors="coerce")
+            dv[c] = pd.to_numeric(dv[c], errors="coerce") if c in dv else np.nan
         dv = dv.sort_values(["year", "period"]).drop_duplicates("parid", keep="last")
         ok = dv["curmkttot"] > 0
         dv["bldg_share"] = np.where(ok, 1 - dv["curmktland"] / dv["curmkttot"].where(ok), np.nan)
@@ -335,7 +338,8 @@ def estimate(points, kit, progress=None):
     land_med = float(kit.get("land_median", 0.2))
     ppsf = float(kit["ppsf"])
     for i in pr:
-        cls = str(out.at[i, "bldgclass"] or "")
+        cls = out.at[i, "bldgclass"]
+        cls = "" if cls is None or (isinstance(cls, float) and np.isnan(cls)) else str(cls).strip()
         area = out.at[i, "bldgarea"]
         if not HOME_CLASS.match(cls):
             out.at[i, "reason"] = R_NOT_HOME.format(cls=cls or "unknown")
@@ -345,7 +349,8 @@ def estimate(points, kit, progress=None):
             continue
         bs = out.at[i, "bldg_share"]
         if pd.notna(bs):
-            out.at[i, "land_source"] = f"city {int(out.at[i, 'value_year'])} values"
+            vy = out.at[i, "value_year"]
+            out.at[i, "land_source"] = f"city {int(vy)} values" if pd.notna(vy) else "city values"
         else:
             bs = 1 - land_med
             out.at[i, "bldg_share"] = bs
@@ -360,8 +365,9 @@ def estimate(points, kit, progress=None):
         out.at[i, "structure"] = s
         out.at[i, "content"] = float(np.floor(s / 2 + 0.5))
         out.at[i, "status"], out.at[i, "reason"] = STATUS_OK, ""
-        occ = str(occ_of.get(i, "") or "").strip().upper()
-        if occ and not occ.startswith("RES"):
+        occ = occ_of.get(i)
+        occ = "" if occ is None or (isinstance(occ, float) and np.isnan(occ)) else str(occ).strip().upper()
+        if occ and occ != "NAN" and not occ.startswith("RES"):
             _add_note(out, i, f"Inventory occupancy is {occ}, but its tax lot is a home (class {cls}); check it.")
     say(1.0, "Done")
     return out

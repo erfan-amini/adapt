@@ -52,6 +52,9 @@ def render_tab(slug, cfg, nsi_path, has_nsi, save_fn):
     if not {"ID", "longitude", "latitude"}.issubset(inv.columns):
         st.error("The inventory needs ID, longitude and latitude columns to place buildings on the city map.")
         return
+    for c in ("structure_value", "content_value"):
+        if c not in inv.columns:
+            inv[c] = np.nan
 
     sales = kit.get("sales") or {}
     st.markdown(
@@ -79,7 +82,10 @@ def render_tab(slug, cfg, nsi_path, has_nsi, save_fn):
     if not R:
         return
     res = R["df"]
-    stale = os.path.getmtime(nsi_path) != R["mtime"] or len(res) != len(inv)
+    try:
+        stale = os.path.getmtime(nsi_path) != R["mtime"] or len(res) != len(inv)
+    except OSError:
+        stale = True
     if stale:
         st.warning("The inventory changed after this run. Run again before saving.")
 
@@ -110,8 +116,8 @@ def render_tab(slug, cfg, nsi_path, has_nsi, save_fn):
         st.dataframe(notes, hide_index=True, use_container_width=True)
 
     # comparison with the values the inventory has now
-    cur_s = pd.to_numeric(inv.get("structure_value"), errors="coerce").to_numpy()
-    cur_c = pd.to_numeric(inv.get("content_value"), errors="coerce").to_numpy()
+    cur_s = pd.to_numeric(inv["structure_value"], errors="coerce").to_numpy(float)
+    cur_c = pd.to_numeric(inv["content_value"], errors="coerce").to_numpy(float)
     has_val = (cur_s > 0) & (cur_c > 0)
     ratio = np.where(ok & has_val, res["structure"].to_numpy(float) / np.where(cur_s > 0, cur_s, np.nan), np.nan)
     if np.isfinite(ratio).any():
@@ -126,7 +132,7 @@ def render_tab(slug, cfg, nsi_path, has_nsi, save_fn):
     # the table
     view = st.radio("Show", ["All", "Valued", "Not valued", "Flagged"], horizontal=True, key=f"mocej_view_{slug}")
     tab = pd.DataFrame({
-        "ID": res["ID"], "Status": res["status"],
+        "ID": res["ID"].astype(str), "Status": res["status"],
         "Structure ($)": res["structure"], "Content ($)": res["content"],
         "Current structure ($)": cur_s, "MOCEJ ÷ current": np.round(ratio, 2),
         "Tax lot (BBL)": res["bbl"], "BIN": res["bin"], "Class": res["bldgclass"],
@@ -169,8 +175,8 @@ def render_tab(slug, cfg, nsi_path, has_nsi, save_fn):
         new = inv.copy()
         if "value_source" not in new.columns:
             new["value_source"] = np.where(has_val, "NSI", "none")
-        new["structure_value"] = pd.to_numeric(new.get("structure_value"), errors="coerce")
-        new["content_value"] = pd.to_numeric(new.get("content_value"), errors="coerce")
+        new["structure_value"] = pd.to_numeric(new["structure_value"], errors="coerce")
+        new["content_value"] = pd.to_numeric(new["content_value"], errors="coerce")
         new.loc[target, "structure_value"] = res.loc[target, "structure"].to_numpy(float)
         new.loc[target, "content_value"] = res.loc[target, "content"].to_numpy(float)
         new.loc[target, "value_source"] = SOURCE
