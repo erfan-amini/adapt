@@ -73,6 +73,11 @@ STORY_H_FT_DEFAULT = 10.0
 # floor to the DFE. A location can set its own "freeboard_ft" (Gloucester
 # County requires 3 ft).
 FREEBOARD_FT_DEFAULT = 2.0
+# Elevation shortfall: Elevate is offered only when the first floor is more
+# than this far below the DFE (FFE < DFE - shortfall). 2 ft at every location
+# (Erfan, 21 Dec 2026): a smaller lift is not worth the largely fixed cost of
+# raising a house (cf. FEMA P-312).
+ELEV_MIN_SHORTFALL_FT_DEFAULT = 2.0
 
 
 def freeboard_ft(entry):
@@ -121,13 +126,13 @@ Y_NOW = 2025
 # ([access] password) when set, otherwise by the NSI survey backend
 # (SURVEY_API_URL), which keeps it in its script properties. It is never in the code.
 LOCATION_DEFAULTS = {
-    "Shinnecock":  {"name": "Shinnecock", "bfe_ft": 9.0, "elev_min_shortfall_ft": 1.0,
+    "Shinnecock":  {"name": "Shinnecock", "bfe_ft": 9.0, "elev_min_shortfall_ft": 2.0,
                     "restrict_manuf": False, "mobile_homes_dominated": False, "protected": True,
                     "state": "NY", "blurb": (
                         "The Shinnecock Nation's territory sits on a low peninsula on the south shore of "
                         "Long Island, New York, bounded by Shinnecock Bay. Rising seas, storm surge and "
                         "shoreline erosion expose homes, roads and cultural sites to more frequent flooding.")},
-    "MasticBeach": {"name": "Mastic Beach", "bfe_ft": 8.0, "elev_min_shortfall_ft": 0.0,
+    "MasticBeach": {"name": "Mastic Beach", "bfe_ft": 8.0, "elev_min_shortfall_ft": 2.0,
                     "restrict_manuf": False, "mobile_homes_dominated": False, "protected": True,
                     "state": "NY",
                     # Present-day flood levels (ft NAVD88) used by the home report.
@@ -136,7 +141,7 @@ LOCATION_DEFAULTS = {
                         "Mastic Beach is a low-lying bayfront community on the south shore of Long Island, "
                         "New York, facing Moriches Bay. Thousands of homes sit within a few feet of the "
                         "tide line, so tidal flooding and storm surge already reach streets and yards.")},
-    "Pamunkey":    {"name": "Pamunkey", "bfe_ft": 7.0, "elev_min_shortfall_ft": 0.0,
+    "Pamunkey":    {"name": "Pamunkey", "bfe_ft": 7.0, "elev_min_shortfall_ft": 2.0,
                     "restrict_manuf": True, "mobile_homes_dominated": True, "protected": True,
                     "state": "VA",
                     "flood_levels": {"mhhw_ft": 2.37, "pct10_ft": 5.78, "pct1_ft": 7.38},
@@ -154,7 +159,7 @@ LOCATION_DEFAULTS = {
     # Freeboard 3 ft: the county's floodplain ordinance requires the lowest
     # floor 3 ft above the BFE, so DFE = 11 ft NAVD88.
     "Gloucester":  {"name": "Gloucester County", "bfe_ft": 8.0, "freeboard_ft": 3.0,
-                    "elev_min_shortfall_ft": 0.0,
+                    "elev_min_shortfall_ft": 2.0,
                     "restrict_manuf": False, "mobile_homes_dominated": False, "protected": True,
                     "state": "VA",
                     "flood_levels": {"mhhw_ft": 1.1, "pct10_ft": 5.1, "pct1_ft": 8.8},
@@ -174,7 +179,7 @@ LOCATION_DEFAULTS = {
     # NACCS save point 12011 shifted to 2025.
     # "survey_key" is the place name the survey backend (Apps Script) knows.
     "HamiltonHowardBeach": {"name": "Hamilton and Howard Beach", "bfe_ft": 10.0, "freeboard_ft": 2.0,
-                    "elev_min_shortfall_ft": 0.0,
+                    "elev_min_shortfall_ft": 2.0,
                     "restrict_manuf": False, "mobile_homes_dominated": False,
                     "survey_key": "hamiltonhowardbeach", "protected": True, "state": "NY",
                     "target_years": [2025, 2040, 2055, 2075, 2100],

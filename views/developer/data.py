@@ -216,7 +216,7 @@ def render(ctx):
                 new_slug = st.text_input("Folder slug (letters and digits)", placeholder="e.g. HowardBeach")
                 nb, ns = st.columns(2)
                 new_bfe = nb.number_input("BFE (ft NAVD88)", value=8.0, step=0.5)
-                new_short = ns.number_input("Elevation shortfall (ft)", value=0.0, step=0.5, min_value=0.0)
+                new_short = ns.number_input("Elevation shortfall (ft)", value=2.0, step=0.5, min_value=0.0)
                 ok = st.form_submit_button("Create location", type="primary")
             if ok:
                 s_ = new_slug.strip() or ui.slugify(new_name)
@@ -241,10 +241,10 @@ def render(ctx):
         bfe = b.number_input("BFE (ft NAVD88)", value=float(cfg.get("bfe_ft", 8.0)), step=0.5,
                              help="Base flood elevation. The design flood elevation (DFE) is BFE + freeboard and is "
                                   "the elevation target.")
-        short = c.number_input("Elevation shortfall (ft)", value=float(cfg.get("elev_min_shortfall_ft", 0.0)),
+        short = c.number_input("Elevation shortfall (ft)", value=float(cfg.get("elev_min_shortfall_ft", 2.0)),
                                step=0.5, min_value=0.0,
-                               help="Elevation is offered only when FFE < DFE - shortfall. 0 = any building under "
-                                    "the DFE; 1 = buildings within 1 ft of the DFE are not advised to elevate.")
+                               help="Elevation is offered only when FFE < DFE - shortfall. 2 ft (the project rule) = "
+                                    "buildings within 2 ft of the DFE are not advised to elevate; 0 = any building under the DFE.")
         state = d.text_input("State", value=cfg.get("state", ""))
         fb = st.number_input("Freeboard (ft above the BFE)", value=C.freeboard_ft(cfg), step=0.5, min_value=0.0,
                              help="DFE = BFE + freeboard. Elevation raises the first floor to the DFE. "

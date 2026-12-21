@@ -43,7 +43,7 @@ import pandas as pd
 from adapt_core.config import (ACTION_NAMES, ACTION_CODES, SCENARIOS, SCENARIO_LABELS,
                                PERCENTILES, TARGET_YEARS_DEFAULT, FLOOD_ZONE_DEFAULT,
                                UTIL_REPL_USD_DEFAULT, STORY_H_FT_DEFAULT, Y_NOW,
-                               FREEBOARD_FT_DEFAULT)
+                               FREEBOARD_FT_DEFAULT, ELEV_MIN_SHORTFALL_FT_DEFAULT)
 
 ENGINE_VERSION = "python-1.1 (port of AAA___Main_v14.m, plus ground check)"
 
@@ -282,7 +282,7 @@ def building_damages(WL, FFE, BFE, H, util_cost, struct_val, cont_val, struct_cu
 
 def single_event_damage(occupancy, foundation_type, num_stories, ground_elevation_ft,
                         foundation_height_ft, water_level_ft, action, structure_value,
-                        content_value, curves: DamageCurves, bfe_ft, elev_min_shortfall_ft=0.0,
+                        content_value, curves: DamageCurves, bfe_ft, elev_min_shortfall_ft=ELEV_MIN_SHORTFALL_FT_DEFAULT,
                         flood_zone=FLOOD_ZONE_DEFAULT, util_cost=UTIL_REPL_USD_DEFAULT,
                         story_h_ft=STORY_H_FT_DEFAULT, one_story_add_story=True,
                         freeboard_ft=FREEBOARD_FT_DEFAULT, ground_check=True):
@@ -315,7 +315,7 @@ def single_event_damage(occupancy, foundation_type, num_stories, ground_elevatio
 class RunSettings:
     location: str                                   # slug, e.g. "MasticBeach"
     bfe_ft: float
-    elev_min_shortfall_ft: float = 0.0
+    elev_min_shortfall_ft: float = ELEV_MIN_SHORTFALL_FT_DEFAULT
     freeboard_ft: float = FREEBOARD_FT_DEFAULT       # DFE = BFE + freeboard_ft
     restrict_manuf_loc: bool = False                # reporting only (v14: rule is occupancy-driven)
     one_story_add_story: bool = True

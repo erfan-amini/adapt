@@ -130,9 +130,9 @@ and name at the top of the sidebar returns to the landing page.
     level. Only for buildings with a basement.
   - Elevate: raise the house so its first floor is at the DFE (BFE + 2 ft;
     BFE + 3 ft in Gloucester County).
-    Offered only when the first floor is below DFE minus the community's
-    elevation shortfall (0 ft at Mastic Beach and Pamunkey, 1 ft at
-    Shinnecock).
+    Offered only when the first floor is more than 2 ft below the DFE (the
+    elevation shortfall, 2 ft in every community since 21 December 2026):
+    raising a house by less than that is not worth the largely fixed cost.
   - WFP 1st (wet-floodproof the first floor): for multi-story buildings,
     living space moves upstairs and the first floor is made flood-tolerant
     (removes damage up to one story height, 10 ft). For one-story homes this

@@ -77,7 +77,7 @@ def render(ctx):
     cur_slug = (ctx.loc_entry or {}).get("location_slug") if ctx.loc_entry else None
     slug = st.selectbox("Location", slugs, index=slugs.index(cur_slug) if cur_slug in slugs else 0,
                         format_func=lambda s: f"{reg.get(s, {}).get('name', s)}  ({s})", key="run_slug")
-    cfg = reg.get(slug, {"name": slug, "bfe_ft": 8.0, "elev_min_shortfall_ft": 0.0})
+    cfg = reg.get(slug, {"name": slug, "bfe_ft": 8.0, "elev_min_shortfall_ft": 2.0})
     folder = bundle_folder_for_slug(slug)
     status = bundle_status(folder, slug)
 
@@ -106,7 +106,7 @@ def render(ctx):
     with st.form("run_form"):
         a, b, c, d = st.columns(4)
         bfe = a.number_input("BFE (ft NAVD88)", value=float(cfg.get("bfe_ft", 8.0)), step=0.5)
-        short = b.number_input("Elevation shortfall (ft)", value=float(cfg.get("elev_min_shortfall_ft", 0.0)),
+        short = b.number_input("Elevation shortfall (ft)", value=float(cfg.get("elev_min_shortfall_ft", 2.0)),
                                step=0.5, min_value=0.0)
         util = c.number_input("Utilities replacement cost ($)", value=float(C.UTIL_REPL_USD_DEFAULT), step=1000.0)
         story = d.number_input("Story height (ft)", value=float(C.STORY_H_FT_DEFAULT), step=0.5)
@@ -276,7 +276,7 @@ def _single_building_check(ctx, slug, cfg):
     rows = []
     for a in ACTION_NAMES:
         r = single_event_damage(occ, ftype, nst, g, fh, wl, a, sv, cv, cur, float(cfg.get("bfe_ft", 8.0)),
-                                float(cfg.get("elev_min_shortfall_ft", 0.0)), freeboard_ft=C.freeboard_ft(cfg))
+                                float(cfg.get("elev_min_shortfall_ft", 2.0)), freeboard_ft=C.freeboard_ft(cfg))
         if "error" in r:
             st.error(f"{r['error']} for SOID {r['soid']}")
             return
