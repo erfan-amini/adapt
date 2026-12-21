@@ -7,6 +7,11 @@ identical in the inventory and in the stored lookup, all 23 percentiles of
 No mitigation, Raise Utilities, WFP B and Elevate must match the MATLAB CSV
 to machine precision. WFP 1st is compared only for buildings the one-story
 rule does not touch, because the stored bundles predate v13/v14.
+
+MATLAB had no ground check, so the engine runs with it off here. Since the
+December 2026 reruns (ground check on) the MATLAB bundles live in
+tests/matlab_ref/<slug>/ (lookup, cumulative damage, metadata) and the test
+reads them from there; data/<slug>/ holds the current results.
 """
 import os
 import sys
@@ -27,18 +32,22 @@ def check(slug):
     folder = os.path.join(C.DATA_DIR, slug)
     reg = load_location_registry()
     cfg = reg[slug]
-    meta = pd.read_csv(os.path.join(folder, f"{slug}_metadata.csv")).set_index("Key")["Value"]
+    ref_dir = os.path.join(HERE, "matlab_ref", slug)
+    if not os.path.isdir(ref_dir):
+        ref_dir = folder
+    meta = pd.read_csv(os.path.join(ref_dir, f"{slug}_metadata.csv")).set_index("Key")["Value"]
     bfe = float(str(meta["BFE_FT_NAVD88"]).strip('"'))
     shortfall = float(str(meta.get("ELEV_MIN_SHORTFALL_FT", cfg["elev_min_shortfall_ft"])).strip('"'))
     cur = E.DamageCurves(C.CURVES_DIR)
     nsi = pd.read_excel(os.path.join(folder, f"DDD___{slug}___NSI.xlsx"))
     w50 = pd.read_csv(os.path.join(folder, f"DDD___{slug}_MC_annual_max_waterlevels_P50.csv"))
     w90 = pd.read_csv(os.path.join(folder, f"DDD___{slug}_MC_annual_max_waterlevels_P90.csv"))
-    res = E.run_location(nsi, w50, w90, cur, E.RunSettings(location=slug, bfe_ft=bfe, elev_min_shortfall_ft=shortfall))
+    res = E.run_location(nsi, w50, w90, cur, E.RunSettings(location=slug, bfe_ft=bfe, elev_min_shortfall_ft=shortfall,
+                                                            ground_check=False))
     print("\n".join(res.summary_lines()))
 
-    ref = pd.read_csv(os.path.join(folder, f"{slug}_bldg_CumulativeDamage.csv"))
-    reflk = pd.read_csv(os.path.join(folder, f"{slug}_bldg_lookup.csv"))
+    ref = pd.read_csv(os.path.join(ref_dir, f"{slug}_bldg_CumulativeDamage.csv"))
+    reflk = pd.read_csv(os.path.join(ref_dir, f"{slug}_bldg_lookup.csv"))
     lk = res.bldg_lookup
     ml = reflk.merge(lk, on="BuildingID", suffixes=("_m", "_p"))
     same = ml[(ml.SOID_m == ml.SOID_p) & ((ml.FFE_ft_m - ml.FFE_ft_p).abs() < 1e-6)

@@ -4,7 +4,15 @@ A line-for-line Python port of the MATLAB pipeline `AAA___Main_v14.m`
 (compute_building_damages_vectorized, convert_NSI_to_SOID, the one-story and
 manufactured-housing rules, mc_to_pct and save_results_csvs). Validated
 against the MATLAB CSV outputs: for buildings with identical inputs all 23
-percentiles of every action match to machine precision.
+percentiles of every action match to machine precision (with the ground
+check off).
+
+Ground check (engine 1.1, December 2026, on by default): a year adds damage
+only when that year's maximum water level is above the ground elevation at
+the building. The FAST curves for homes with a basement start at 4 ft below
+the first floor, so without the check a basement home takes damage from
+water that never reaches its ground. MATLAB had no such check; turning it
+off reproduces the MATLAB results.
 
 Inputs per location
     NSI inventory (xlsx/csv) with columns
@@ -37,7 +45,7 @@ from adapt_core.config import (ACTION_NAMES, ACTION_CODES, SCENARIOS, SCENARIO_L
                                UTIL_REPL_USD_DEFAULT, STORY_H_FT_DEFAULT, Y_NOW,
                                FREEBOARD_FT_DEFAULT)
 
-ENGINE_VERSION = "python-1.0 (port of AAA___Main_v14.m)"
+ENGINE_VERSION = "python-1.1 (port of AAA___Main_v14.m, plus ground check)"
 
 DEPTHS = np.arange(-4, 25, dtype=float)             # 29 curve points, ft above first floor
 DEPTH_COLS = [f"m{abs(d)}" if d < 0 else f"p{d}" for d in range(-4, 25)]
@@ -207,11 +215,15 @@ def _pct_on_curve(curve, depths_raw):
 
 def building_damages(WL, FFE, BFE, H, util_cost, struct_val, cont_val, struct_curve, cont_curve,
                      apply_manuf_restriction, has_basement, is_manuf_home_flag,
-                     elev_min_shortfall_ft, one_story, add_story_ok, freeboard_ft=FREEBOARD_FT_DEFAULT):
+                     elev_min_shortfall_ft, one_story, add_story_ok, freeboard_ft=FREEBOARD_FT_DEFAULT,
+                     ground_ft=None):
     """Annual damage for one building under one SLR scenario.
 
     WL: (nYears, nMC) water levels, ft NAVD88. Returns (nActions, nYears, nMC).
     Elevation raises the first floor to the DFE = BFE + freeboard_ft.
+    ground_ft: the ground elevation at the building (ft NAVD88). When given
+    (the ground check), every action has no damage in a year whose water
+    level is not above the ground. None keeps the MATLAB behaviour.
     """
     nY, nM = WL.shape
     D = np.zeros((len(ACTION_NAMES), nY, nM))
@@ -263,6 +275,8 @@ def building_damages(WL, FFE, BFE, H, util_cost, struct_val, cont_val, struct_cu
         D[IX_WFP1] = base
         if is_manuf_home_flag:
             D[IX_RAISE] = base
+    if ground_ft is not None and np.isfinite(ground_ft):
+        D[:, WL <= float(ground_ft)] = 0.0      # ground check: water below the ground does no damage
     return D
 
 
@@ -271,7 +285,7 @@ def single_event_damage(occupancy, foundation_type, num_stories, ground_elevatio
                         content_value, curves: DamageCurves, bfe_ft, elev_min_shortfall_ft=0.0,
                         flood_zone=FLOOD_ZONE_DEFAULT, util_cost=UTIL_REPL_USD_DEFAULT,
                         story_h_ft=STORY_H_FT_DEFAULT, one_story_add_story=True,
-                        freeboard_ft=FREEBOARD_FT_DEFAULT):
+                        freeboard_ft=FREEBOARD_FT_DEFAULT, ground_check=True):
     """Damage of one building for one water level and one action (the FFF
     estimator). `action` is an ACTION_NAMES entry. Returns a dict."""
     soid, fb = nsi_to_soid(occupancy, foundation_type, num_stories)
@@ -285,7 +299,8 @@ def single_event_damage(occupancy, foundation_type, num_stories, ground_elevatio
                          sc, cc, manuf, str(foundation_type).strip().upper() == "B",
                          is_manuf_home(occupancy), elev_min_shortfall_ft,
                          is_one_story(num_stories, soid), one_story_add_story and can_add_story(soid),
-                         freeboard_ft=freeboard_ft)
+                         freeboard_ft=freeboard_ft,
+                         ground_ft=float(ground_elevation_ft) if ground_check else None)
     ai = ACTION_NAMES.index(action)
     return {"soid": soid, "ffe_ft": FFE, "depth_ft": float(water_level_ft) - FFE,
             "total_usd": float(D[ai, 0, 0]), "baseline_usd": float(D[IX_BASE, 0, 0]),
@@ -309,6 +324,7 @@ class RunSettings:
     story_h_ft: float = STORY_H_FT_DEFAULT
     target_years: list = field(default_factory=lambda: list(TARGET_YEARS_DEFAULT))
     occupancy_filter: str = "ALL"                   # ALL | RES | NONRES
+    ground_check: bool = True                       # damage only when the water is above the ground
 
 
 @dataclass
@@ -340,7 +356,9 @@ class RunResult:
             f"Water levels: {self.n_years} years x {self.n_mc} Monte Carlo runs "
             f"({self.year_range[0]}..{self.year_range[1]}); BFE {s.bfe_ft:g} ft, "
             f"DFE {s.bfe_ft + s.freeboard_ft:g} ft (BFE + {s.freeboard_ft:g} ft), elevation offered below "
-            f"{s.bfe_ft + s.freeboard_ft - s.elev_min_shortfall_ft:g} ft.",
+            f"{s.bfe_ft + s.freeboard_ft - s.elev_min_shortfall_ft:g} ft. "
+            + ("Ground check on: damage only in years when the water is above the ground."
+               if s.ground_check else "Ground check off (MATLAB v14 rule)."),
             f"Run time {self.elapsed_s:.1f} s ({ENGINE_VERSION}).",
         ]
 
@@ -469,7 +487,8 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
             if not missing_value:
                 D = building_damages(W, FFE, s.bfe_ft, s.story_h_ft, s.util_repl_usd, float(sv), float(cv),
                                      sc, cc, manuf, hb, mh, s.elev_min_shortfall_ft, one_story, add_ok,
-                                     freeboard_ft=s.freeboard_ft)
+                                     freeboard_ft=s.freeboard_ft,
+                                     ground_ft=float(g) if s.ground_check else None)
                 cat_agg[cat][scn] += D
             for ti, m in enumerate(masks):
                 if not missing_value:
@@ -521,7 +540,7 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
         "TARGET_YEARS", "TARGET_YEAR_LABELS", "ACTIONS", "ACTION_NAMES", "SCENARIOS", "SCENARIO_LABELS",
         "PERCENTILES", "RESTRICT_MANUF_LOC", "ELEV_MIN_SHORTFALL_FT", "ONE_STORY_ADD_STORY",
         "FLOOD_ZONE", "UTIL_REPL_USD", "STORY_H_FT", "OCCUPANCY_FILTER", "ENGINE", "RUN_DATE",
-        "N_MC", "MC_YEARS", "n_missing_value"],
+        "N_MC", "MC_YEARS", "n_missing_value", "GROUND_CHECK"],
         "Value": [
         s.location, f"{s.bfe_ft:g}", f"{s.freeboard_ft:g}", f"{s.bfe_ft + s.freeboard_ft:g}", str(n_proc), str(n_res), str(n_nonres), str(len(fallback)),
         ", ".join(str(y) for y in target_years), ", ".join(str(y) for y in target_years),
@@ -530,7 +549,7 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
         f"{s.elev_min_shortfall_ft:g}", str(int(bool(s.one_story_add_story))),
         s.flood_zone, f"{s.util_repl_usd:g}", f"{s.story_h_ft:g}", s.occupancy_filter, ENGINE_VERSION,
         _dt.datetime.now().strftime("%Y-%m-%d %H:%M"), str(nM), f"{int(years.min())}-{int(years.max())}",
-        str(len(missing_vals))]})
+        str(len(missing_vals)), str(int(bool(s.ground_check)))]})
 
     warnings.extend(curves.warnings)
     return RunResult(settings=s, metadata=meta, bldg_lookup=lk, bldg_cumdmg=bc, categories=cat_df,

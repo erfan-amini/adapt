@@ -37,7 +37,12 @@ backend refuses requests without it. The Developer module also asks for
 
 The damage and adaptation model runs inside the app (`adapt_core/engine.py`),
 a validated port of the MATLAB pipeline `AAA___Main_v14.m`. MATLAB is no
-longer needed.
+longer needed. Since December 2026 the engine adds a ground check: a year
+adds damage only when that year's maximum water level is above the ground
+elevation at the building (Run the model can switch it off to reproduce the
+MATLAB results). Tests: `python tests/test_ground_check.py` and
+`python tests/test_engine_vs_matlab.py` (MATLAB results kept in
+`tests/matlab_ref/`).
 
 ## Layout
 
@@ -120,4 +125,8 @@ the category totals no longer carry NaN.
 
 `python tests/test_engine_vs_matlab.py Pamunkey Shinnecock` compares the engine
 with the MATLAB bundles: for every building with identical inputs, all 23
-percentiles of every action match to machine precision.
+percentiles of every action match to machine precision. The test runs with the
+ground check off, which is the MATLAB v14 rule. The Pamunkey and Shinnecock
+MATLAB results are kept in `tests/matlab_ref/`. The Mastic Beach MATLAB results
+(60 MB) are not copied there; they are in git history, in the commit before the
+21 December 2026 rerun.

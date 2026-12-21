@@ -110,6 +110,12 @@ and name at the top of the sidebar returns to the landing page.
 - Damage: FEMA Hazus depth-damage functions (FAST tables) give the share of
   structure and content value lost for a given water depth above the first
   floor (curve points from -4 to +24 ft). Damage per year = share x value.
+  Ground check (since December 2026): a year adds damage only when that
+  year's maximum water level is above the ground elevation at the building.
+  The curves for homes with a basement start 4 ft below the first floor, so
+  without the check a basement home would take damage from water that never
+  reaches its ground (Philip Orton raised this in November 2026). All five
+  communities were rerun with it on 21 December 2026.
   Cumulative damage through a horizon year (for example 2040) = the sum of
   yearly damages from 2025 through that year, for each of the 1,000
   simulated futures. Reported statistics are percentiles across those

@@ -398,7 +398,8 @@ def render_pdf(rep):
               Paragraph("ADAPT - Assessment of Damage and Adaptation Planning Tool. Center for Climate Systems "
                         "Research, The Climate School, Columbia University. Damage estimates use FEMA depth-damage "
                         "functions, National Structure Inventory building data checked by the project team, and "
-                        "1,000 Monte Carlo simulations of annual maximum water levels with sea-level rise. They are "
+                        "1,000 Monte Carlo simulations of annual maximum water levels with sea-level rise. A year "
+                        "adds damage only when the water rises above the ground at the home. They are "
                         "planning estimates, not appraisals.", small)]
     doc.build(story)
     return buf.getvalue()

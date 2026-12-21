@@ -303,7 +303,8 @@ def render(ctx):
     st.markdown(
         f"<div class='adapt-callout'>Sea-level rise used here, relative to 2025: {slr_txt}. "
         f"Expected damage is the median of 1,000 simulated futures; the range runs from the 5th to the 95th "
-        f"percentile. Results use {rep['scenario_word']} sea-level rise.</div>", unsafe_allow_html=True)
+        f"percentile. A year counts only when the water rises above the ground at the home. "
+        f"Results use {rep['scenario_word']} sea-level rise.</div>", unsafe_allow_html=True)
 
     # 1. House information
     kv = "".join(f"<div><span>{_html.escape(k)}</span><span>{_html.escape(v)}</span></div>" for k, v in R.house_lines(rep))

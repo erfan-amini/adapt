@@ -119,6 +119,11 @@ def render(ctx):
                                                                                    or C.TARGET_YEARS_DEFAULT)),
                                  help="Cumulative damage is reported from the first water-level year to each target year.")
         add_story = st.checkbox("One-story homes: score 'WFP 1st' as an add-a-story conversion (v13/v14 rule)", value=True)
+        gcheck = st.checkbox("Ground check: count damage only in years when the water is above the ground at the "
+                             "building", value=True,
+                             help="Without it, a home with a basement takes damage from water that stays below "
+                                  "its ground, because the FAST basement curves start 4 ft below the first floor. "
+                                  "Turn it off only to reproduce the MATLAB (v14) results.")
         st.caption(f"Reporting flag RESTRICT_MANUF_LOC = {int(bool(cfg.get('restrict_manuf', False)))} "
                    "(the RES2/RES4 retrofit restriction itself is occupancy-driven and always applied).")
         go_ = st.form_submit_button("▶️ Run the model", type="primary")
@@ -134,7 +139,8 @@ def render(ctx):
                                restrict_manuf_loc=bool(cfg.get("restrict_manuf", False)),
                                one_story_add_story=bool(add_story), flood_zone=zone,
                                util_repl_usd=float(util), story_h_ft=float(story),
-                               target_years=target_years, occupancy_filter=occf)
+                               target_years=target_years, occupancy_filter=occf,
+                               ground_check=bool(gcheck))
         bar = st.progress(0.0, text="Reading inputs…")
         try:
             nsi, w50, w90 = _read_inputs(status)

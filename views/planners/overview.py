@@ -620,7 +620,7 @@ def _render_trends(ctx, df_agg, location_name, occupancy_label):
     st.plotly_chart(fig, use_container_width=True)
     st.caption("Lines are the expected (median) community-wide cumulative damage with no action; the shaded band "
                "runs from the 5th to the 95th percentile of the 1,000 simulated futures. Damage is summed from "
-               "2025 through each horizon.")
+               "2025 through each horizon, counting only years when the water rises above the ground at a building.")
 
     # ---- Figure 2: every strategy, one panel per scenario -----------------
     st.subheader("📉 What each strategy changes")
