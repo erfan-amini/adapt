@@ -207,11 +207,12 @@ precision).
   building sees any damage is a threshold question: does the water ever
   reach its first floor. The two scenarios differ by only about 1 inch of
   rise by 2040 and 6 inches by 2055, so only buildings whose first floor
-  sits inside that band change from dry to damaged (at Mastic Beach about
-  200 buildings in 2040 and 380 in 2055 out of 6,368; the share with
-  expected damage is 37% versus 37% in 2040 and 42% versus 43% in 2055).
-  Dollar damage differs more (10% in 2040, 16% in 2055) because buildings
-  that already flood take deeper water. By 2100 the scenarios differ by
-  27 inches and the shares separate (53% versus 62%).
+  sits inside that band change from dry to damaged. At Mastic Beach, of
+  the 6,140 buildings with a damage estimate, 55 change in 2040 and 69 in
+  2055; the share with damage in the median future is 28% versus 29% in
+  2040 and 36% versus 38% in 2055 (no mitigation, results of 21 December
+  2026). Dollar damage differs more (13% in 2040, 19% in 2055) because
+  buildings that already flood take deeper water. By 2100 the scenarios
+  differ by 27 inches and the shares separate (47% versus 57%).
 - Who do I contact? Erfan Amini, ea3246@columbia.edu, for corrections to a
   building or questions about the numbers.
