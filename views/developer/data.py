@@ -100,7 +100,7 @@ def validate_nsi(df, curves=None):
         soid, used_fb = nsi_to_soid(o, f, s)
         fb += int(used_fb)
         if curves is not None:
-            sc, cc, sid, cid = curves.get(soid, C.FLOOD_ZONE_DEFAULT)
+            sc, cc, sid, cid = curves.select(soid)
             if sc is None:
                 nocurve[soid] = nocurve.get(soid, 0) + 1
     if fb:
@@ -414,9 +414,10 @@ def render(ctx):
                         st.success(f"Saved {status[key]['file']}.")
 
     # ---- curve tables -----------------------------------------------------
-    with st.expander("Depth-damage curve tables (FEMA/Hazus FAST)"):
+    with st.expander("Depth-damage curve tables (Army Corps and FEMA/Hazus FAST)"):
         st.caption(f"Shared by every location. Stored in `{os.path.relpath(C.CURVES_DIR, C.APP_ROOT)}/`. "
-                   "Replace a table only with a file of the same layout.")
+                   "Replace a table only with a file of the same layout. The Army Corps curves for one-family homes "
+                   "are in `army_corps_generic.csv`.")
         for fname in ("flBldgStructDmgFinal.csv", "flBldgStructDmgFn.csv", "flBldgContDmgFinal.csv", "flBldgContDmgFn.csv"):
             p = os.path.join(C.CURVES_DIR, fname)
             cA, cB = st.columns([0.5, 0.5])

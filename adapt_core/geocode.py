@@ -214,6 +214,18 @@ def nearest_buildings(attrs, lat, lon, within_m, limit=3):
     return out
 
 
+def stored_flood_zone(zone):
+    """The zone the model scored the building in (bldg_lookup FloodZone), in the
+    form `fema_flood_zone` returns; None when the results carry no zone."""
+    z = "" if zone is None or (isinstance(zone, float) and np.isnan(zone)) else str(zone).strip()
+    if not z:
+        return None
+    name, note = {"Coastal A": ("AE", "wave area, waves of 1.5 to 3 ft"),
+                  "X 0.2%": ("X", "500-year flood zone"),
+                  "X": ("X", "outside the mapped flood zones")}.get(z, (z, None))
+    return {"zone": name, "subtype": note, "static_bfe": None, "sfha": name[:1] in ("A", "V")}
+
+
 def fema_flood_zone(lat, lon):
     try:
         return _fema_flood_zone(round(float(lat), 6), round(float(lon), 6))

@@ -284,7 +284,31 @@ def house_lines(rep):
             z += f" ({fema['subtype']})"
         lines.append(("FEMA flood zone", z))
     lines.append(("BFE used in this report", f"{rep['bfe_ft']:g} ft"))
+    if rep["structure_value"] is not None:
+        lines.append(("Building value used", money(rep["structure_value"])))
     return lines
+
+
+def expected_damage(rep):
+    """{year: expected damage with no action}."""
+    return {y: next((i["p50"] for i in items if i["action"] == "No mitigation"), None)
+            for y, items in ((rep or {}).get("damage") or {}).items()}
+
+
+def edited_sentence(rep):
+    """What the corrected information changed, or "" when the original is used."""
+    e = rep.get("edited")
+    if not e:
+        return ""
+    ch = "; ".join(f"{a}: {new} (was {old})" for a, old, new in e["changes"])
+    txt = f"This report uses home information corrected on {e['when']}"
+    txt += f". {ch}." if ch else "."
+    now, before = expected_damage(rep), e.get("damage_before") or {}
+    y = rep["horizons"][-1] if rep["horizons"] else None
+    if y is not None and now.get(y) is not None and before.get(y) is not None:
+        txt += (f" Expected damage with no action by {y}: {money(now[y])}, instead of {money(before[y])} "
+                "with the original information.")
+    return txt
 
 
 def shortfall_sentence(rep):
@@ -357,6 +381,8 @@ def render_pdf(rep):
     story.append(bullets([f"<b>{k}:</b> {v}" for k, v in house_lines(rep)]))
     if shortfall_sentence(rep):
         story.append(Paragraph(shortfall_sentence(rep), body))
+    if edited_sentence(rep):
+        story.append(Paragraph(edited_sentence(rep), body))
 
     # 2. Flood depths
     story += [Paragraph("2. Expected Future Flood Depth Above Ground", h2),
@@ -396,8 +422,8 @@ def render_pdf(rep):
     story += [Spacer(1, 10),
               HRFlowable(width="100%", thickness=0.6, color=colors.HexColor("#cbd5e1"), spaceAfter=4),
               Paragraph("ADAPT - Assessment of Damage and Adaptation Planning Tool. Center for Climate Systems "
-                        "Research, The Climate School, Columbia University. Damage estimates use FEMA depth-damage "
-                        "functions, National Structure Inventory building data checked by the project team, and "
+                        "Research, The Climate School, Columbia University. Damage estimates use US Army Corps of "
+                        "Engineers and FEMA depth-damage functions for the home's FEMA flood zone, National Structure Inventory building data checked by the project team, and "
                         "1,000 Monte Carlo simulations of annual maximum water levels with sea-level rise. A year "
                         "adds damage only when the water rises above the ground at the home. They are "
                         "planning estimates, not appraisals.", small)]

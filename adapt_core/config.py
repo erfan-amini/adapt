@@ -66,7 +66,15 @@ SCENARIO_PRETTY = {"50th-percentile": "Median SLR (50th pct)", "90th-percentile"
 SCENARIO_SHORT = {"50th-percentile": "Median SLR", "90th-percentile": "High-End SLR"}   # sidebar grid
 TARGET_YEARS_DEFAULT = [2025, 2040, 2055, 2060, 2100]
 PERCENTILES = [*range(1, 11), 25, 50, 75, *range(90, 100)]
-FLOOD_ZONE_DEFAULT = "A"
+# Flood zone and damage curves. "FEMA map": every building is scored in its own
+# FEMA zone (data/<Slug>/<Slug>_flood_zones.csv). "Army Corps": the USACE
+# generic curves of 2000 and 2003 for one-family homes, as in FEMA's
+# benefit-cost analysis; "FAST": the Hazus defaults for every building.
+ZONE_FROM_MAP = "FEMA map"
+FLOOD_ZONE_DEFAULT = ZONE_FROM_MAP
+CURVE_SET_ARMY_CORPS = "Army Corps"
+CURVE_SET_FAST = "FAST"
+CURVE_SET_DEFAULT = CURVE_SET_ARMY_CORPS
 UTIL_REPL_USD_DEFAULT = 20000.0
 STORY_H_FT_DEFAULT = 10.0
 # Freeboard above the BFE: DFE = BFE + freeboard. Elevation raises the first

@@ -1,0 +1,137 @@
+"""My home edits: rerun for one home, saved versions and the way back.
+
+Run:  python tests/test_home_edits.py   (or pytest)
+
+The sheet backend is replaced by a small local server that follows
+docs/backend/home_edits.gs; nothing is sent to the real sheet.
+"""
+import http.server
+import json
+import os
+import sys
+import threading
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from adapt_core import config as C  # noqa: E402
+from adapt_core import engine as E  # noqa: E402
+from adapt_core import home_edits as H  # noqa: E402
+from adapt_core import home_report as R  # noqa: E402
+from adapt_core.bundle import load_bundle  # noqa: E402
+
+KEY = "test-key"
+SLUG = "Shinnecock"
+
+
+class Sheet(http.server.BaseHTTPRequestHandler):
+    rows, ready = [], True
+
+    def do_POST(self):
+        b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if b.get("key") != KEY:
+            out = {"error": "Wrong or missing password"}
+        elif not Sheet.ready:
+            out = {"error": "Unknown action: " + b["action"]}
+        elif b["action"] == "saveHomeEdit":
+            d = {k: str(v) for k, v in b["data"].items()}
+            d["version"] = str(1 + sum(r["ID"] == d["ID"] and r["loc"] == b["location"] for r in Sheet.rows))
+            Sheet.rows.append({**d, "loc": b["location"]})
+            out = {"ok": True, "version": int(d["version"])}
+        else:
+            out = {"rows": [r for r in Sheet.rows if r["ID"] == b["ID"] and r["loc"] == b["location"]]}
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(out).encode())
+
+    def log_message(self, *a):
+        pass
+
+
+srv = http.server.HTTPServer(("127.0.0.1", 0), Sheet)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+C.SURVEY_API_URL = f"http://127.0.0.1:{srv.server_port}/exec"
+ENTRY = load_bundle(os.path.join(C.DATA_DIR, SLUG), SLUG)
+CFG = C.LOCATION_DEFAULTS[SLUG]
+CUR = E.DamageCurves(C.CURVES_DIR)
+
+
+def _home():
+    """A one-family home with damage by 2055."""
+    b, a = ENTRY["buildings"], ENTRY["bldg_attrs"]
+    d = b[(b.TargetYear == 2055) & (b.Action == "No mitigation") & (b.SLR == "50th-percentile")
+          & b.occupancy_type.str.startswith("RES1")].sort_values("CumEAD_P50", ascending=False)
+    bid = int(d.id.iloc[0])
+    return bid, a[a.id.astype(int) == bid].iloc[0]
+
+
+def test_same_values_give_the_community_result():
+    bid, row = _home()
+    new = H.rerun(ENTRY, bid, H.current_values(row), CUR)
+    for scn in ("50th-percentile", "90th-percentile"):
+        a = R.build_report(ENTRY, CFG, bid, "x", scenario=scn)["damage"]
+        b = R.build_report(new, CFG, bid, "x", scenario=scn)["damage"]
+        for y in a:
+            assert [i["action"] for i in a[y]] == [i["action"] for i in b[y]]
+            for i, j in zip(a[y], b[y]):
+                assert all(abs(i[k] - j[k]) < 0.02 for k in ("p05", "p50", "p95")), (scn, y, i, j)
+
+
+def test_value_scales_the_damage_and_the_entry_is_not_changed():
+    bid, row = _home()
+    v = H.current_values(row)
+    before = ENTRY["bldg_attrs"].copy()
+    twice = {**v, "structure_value": 2 * v["structure_value"], "content_value": 2 * v["content_value"]}
+    a = R.expected_damage(R.build_report(ENTRY, CFG, bid, "x"))
+    rep = R.build_report(H.rerun(ENTRY, bid, twice, CUR), CFG, bid, "x")
+    b = R.expected_damage(rep)
+    assert all(abs(b[y] - 2 * a[y]) < 0.05 for y in a) and rep["structure_value"] == twice["structure_value"]
+    assert ENTRY["bldg_attrs"].equals(before)
+    dry = H.rerun(ENTRY, bid, {**v, "ground_elevation": 60.0}, CUR)
+    assert all(x == 0 for x in R.expected_damage(R.build_report(dry, CFG, bid, "x")).values())
+
+
+def test_versions_are_only_added():
+    bid, row = _home()
+    v0 = H.current_values(row)
+    loc = H.survey_location(SLUG, CFG)
+    assert loc == "shinnecock" and H.read_versions(loc, bid, KEY) == []
+    v1 = {**v0, "structure_value": 500000.0, "content_value": 250000.0}
+    assert H.save_version(loc, bid, v1, v0, H.EDITED, "contractor", "1 Test Rd", KEY)["version"] == 1
+    assert H.save_version(loc, bid, v0, v0, H.ORIGINAL, "", "1 Test Rd", KEY)["version"] == 2
+    got = H.read_versions(loc, bid, KEY)
+    assert [g["status"] for g in got] == ["edited", "original"] and got[0]["values"]["structure_value"] == 500000.0
+    assert json.loads(Sheet.rows[0]["original"])["structure_value"] == v0["structure_value"]
+    assert H.changes(v0, got[0]["values"])[0][0] == "Building value" and H.changes(v0, got[1]["values"]) == []
+
+
+def test_backend_problems_are_reported():
+    for key, ready, word in (("wrong", True, "password"), (KEY, False, "not set up"), ("", True, "no project password")):
+        Sheet.ready = ready
+        try:
+            H.read_versions("shinnecock", 1, key)
+            raise AssertionError("no error")
+        except H.BackendError as e:
+            assert word in str(e), e
+        finally:
+            Sheet.ready = True
+
+
+def test_checks_and_codes():
+    bid, row = _home()
+    v = H.current_values(row)
+    assert H.check(v) == [] and H.check({**v, "structure_value": 0.0}) and H.check({**v, "foundation_height": None})
+    assert H.occupancy_code("RES1", 2, True) == "RES1-2SWB" and H.occupancy_code("RES1", 5, False) == "RES1-3SNB"
+    assert H.occupancy_code("RES1", 2, True, True) == "RES1-SLWB" and H.occupancy_code("RES3A", 2, True) == "RES3A"
+    assert E.nsi_to_soid(H.occupancy_code("RES1", 1, False), "S", 1)[0] == "R11N"
+    assert np.isclose(H._num("1,250.5"), 1250.5) and H._num("") is None
+
+
+if __name__ == "__main__":
+    for k, f in list(globals().items()):
+        if k.startswith("test_"):
+            f()
+            print("ok", k)
+    print("PASS")

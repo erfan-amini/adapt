@@ -13,8 +13,10 @@ import streamlit as st
 
 from adapt_core import config as C
 from adapt_core import geocode as G
+from adapt_core import home_edits as H
 from adapt_core import home_report as R
 from adapt_core import ui
+from adapt_core.engine import DamageCurves
 from adapt_core.mapexport import _basemap_config
 
 _SCN = {"Median SLR": "50th-percentile", "High SLR (90th pct)": "90th-percentile"}
@@ -30,8 +32,154 @@ def _with_place_text(addr, place_hint):
 
 
 def _reset():
-    for k in ("home_geo", "home_candidates", "home_confirmed_id", "home_address", "home_no_match"):
+    for k in ("home_geo", "home_candidates", "home_confirmed_id", "home_address", "home_no_match", "home_edit"):
         st.session_state.pop(k, None)
+
+
+@st.cache_resource(show_spinner=False)
+def _curves():
+    return DamageCurves(C.CURVES_DIR)
+
+
+# ---------------------------------------------------------------------------
+# Correct my home's information (saved versions, rerun for this home only)
+# ---------------------------------------------------------------------------
+def _edit_state(ctx, cfg, bid, row):
+    """The home's versions and the one in use, loaded once per confirmed home."""
+    ss = st.session_state
+    e = ss.get("home_edit")
+    if e and e["id"] == bid and e["slug"] == (ctx.loc_entry or {}).get("location_slug"):
+        return e
+    slug = (ctx.loc_entry or {}).get("location_slug", "")
+    e = {"id": bid, "slug": slug, "location": H.survey_location(slug, cfg), "original": H.current_values(row),
+         "versions": [], "use": None, "msg": None, "sheet": None}
+    if ss.get("survey_key"):
+        try:
+            with st.spinner("Checking for saved corrections to this home..."):
+                e["versions"] = H.read_versions(e["location"], bid, ss["survey_key"])
+            last = e["versions"][-1] if e["versions"] else None
+            e["use"] = last if last and last["status"] == H.EDITED else None
+        except H.BackendError as err:
+            e["sheet"] = str(err)
+    ss["home_edit"] = e
+    return e
+
+
+def _store(e, values, status, note, address):
+    """Save one version to the sheet; keep it for this session either way."""
+    ss = st.session_state
+    try:
+        v = H.save_version(e["location"], e["id"], values, e["original"], status, note, address, ss.get("survey_key"))
+        saved = True
+    except H.BackendError as err:
+        v = {"version": len(e["versions"]) + 1, "saved_at": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "status": status, "note": note, "values": dict(values)}
+        saved, e["sheet"] = False, str(err)
+    e["versions"].append(v)
+    e["use"] = v if status == H.EDITED else None
+    what = "Your changes are used in this report" if status == H.EDITED else "The original information is used again"
+    e["msg"] = (("ok", f"{what} and saved.") if saved else
+                ("warn", f"{what}, but only until you close this page. They were not saved: {e['sheet']}"))
+
+
+def _edit_panel(e, address):
+    """The form, the versions and the way back to the original data."""
+    use, orig = e["use"], e["original"]
+    cur = use["values"] if use else orig
+    if e["msg"]:
+        (st.success if e["msg"][0] == "ok" else st.warning)(e["msg"][1])
+    with st.expander("✏️ Is something wrong? Correct your home's information", expanded=False):
+        st.caption("Change what is wrong and press the button. The report is calculated again for your home only. "
+                   "The original information is always kept, so you can go back to it.")
+        rk = f"{e['id']}_{len(e['versions'])}"
+        code = H.type_code(cur["occupancy_type"])
+        types = list(H.HOME_TYPES) + ([] if code in H.HOME_TYPES else [code])
+        split = "-SL" in str(cur["occupancy_type"]).upper()
+        with st.form(f"home_edit_form_{rk}"):
+            st.markdown("**What it would cost to rebuild**")
+            a, b = st.columns(2)
+            val = a.number_input("Cost to rebuild the house today ($)", min_value=0.0, step=5000.0, format="%.0f",
+                                 value=float(cur["structure_value"] or 0.0),
+                                 help="What it would cost to build the same house again with today's labor and "
+                                      "materials. A contractor's estimate or the dwelling coverage on your insurance "
+                                      "policy is a good source. Do not use the sale price or the tax value: they "
+                                      "include the land. The number shown is ADAPT's own estimate, after wear.")
+            is_half = abs((cur["content_value"] or 0.0) - (cur["structure_value"] or 0.0) / 2) < 1.0
+            half = b.checkbox("Set the contents to half of the rebuild cost (standard)", value=is_half)
+            cont = b.number_input("Contents ($), used when the box is not ticked", min_value=0.0, step=1000.0,
+                                  format="%.0f", value=float(cur["content_value"] or 0.0))
+            st.markdown("**The house**")
+            c1, c2, c3 = st.columns(3)
+            typ = c1.selectbox("Home type", types, index=types.index(code),
+                               format_func=lambda k: H.HOME_TYPES.get(k, k))
+            nst = c2.number_input("Stories above the ground", min_value=1, max_value=60, step=1,
+                                  value=int(cur["number_of_stories"] or 1))
+            bsm = c3.selectbox("Basement", ["Yes", "No"], index=0 if H.has_basement(cur) else 1)
+            d1, d2, d3 = st.columns(3)
+            fopts = list(H.FOUNDATIONS)
+            fcur = str(cur["foundation_type"] or "").upper()
+            fnd = d1.selectbox("Foundation, if no basement", fopts, format_func=lambda k: H.FOUNDATIONS[k],
+                               index=fopts.index(fcur) if fcur in fopts else 0)
+            fh = d2.number_input("First floor above the ground (ft)", min_value=0.0, max_value=25.0, step=0.5,
+                                 value=float(cur["foundation_height"] or 0.0), format="%.1f",
+                                 help="Height of the first (not basement) floor above the yard. Count the steps to "
+                                      "the front door: one step is about 7 inches.")
+            ge = d3.number_input("Ground elevation (ft, NAVD88)", step=0.1, format="%.1f",
+                                 value=float(cur["ground_elevation"] or 0.0),
+                                 help="Height of the ground at your house above the NAVD88 datum. An elevation "
+                                      "certificate lists it. Leave it if you do not know it.")
+            e1, e2 = st.columns(2)
+            yb = e1.number_input("Year built", min_value=0, max_value=2100, step=1, value=int(cur["year_built"] or 0))
+            ar = e2.number_input("Floor area (sq ft)", min_value=0.0, step=50.0, format="%.0f",
+                                 value=float(cur["area"] or 0.0))
+            note = st.text_input("Where do your numbers come from? (optional)", max_chars=300,
+                                 placeholder="e.g. contractor's estimate, elevation certificate")
+            go_ = st.form_submit_button("Save and update my report", type="primary", use_container_width=True)
+        if go_:
+            # Untouched type, stories and basement keep the inventory's own code, unless
+            # it does not say whether there is a basement (plain RES1).
+            had = H.has_basement(cur)
+            same = typ == code and nst == int(cur["number_of_stories"] or 1) and (bsm == "Yes") == had
+            new = {"occupancy_type": (cur["occupancy_type"] if typ not in H.HOME_TYPES or
+                                      (same and cur["occupancy_type"].upper() != "RES1") else
+                                      H.occupancy_code(typ, nst, bsm == "Yes", split and typ == "RES1")),
+                   "number_of_stories": float(nst),
+                   "foundation_type": (cur["foundation_type"] if had else "B") if bsm == "Yes" else fnd,
+                   "foundation_height": float(fh), "ground_elevation": float(ge), "structure_value": float(val),
+                   "content_value": float(round(val / 2)) if half else float(cont),
+                   "year_built": float(yb) if yb else None, "area": float(ar) if ar else None}
+            bad = H.check(new)
+            if bad:
+                st.error(" ".join(bad))
+            elif not H.changes(cur, new):
+                st.info("Nothing was changed.")
+            else:
+                _store(e, new, H.EDITED, note, address)
+                st.rerun()
+
+        # versions
+        if e["versions"]:
+            st.markdown("**Saved versions**")
+            rows = [{"Version": "Original", "Date": "", "What changed": "The project's data",
+                     "In use": "" if use else "✔"}]
+            for v in e["versions"]:
+                ch = "; ".join(f"{a} {c}" for a, _, c in H.changes(orig, v["values"])) if v["status"] == H.EDITED \
+                    else "Went back to the original"
+                rows.append({"Version": str(v["version"]), "Date": H.when(v["saved_at"]), "What changed": ch,
+                             "In use": "✔" if use and v["version"] == use["version"] else ""})
+            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+            past = [v for v in e["versions"] if v["status"] == H.EDITED and not (use and v["version"] == use["version"])]
+            r1, r2, r3 = st.columns([1, 1, 1], vertical_alignment="bottom")
+            if use and r1.button("↩ Use the original information", use_container_width=True, key=f"home_orig_{rk}"):
+                _store(e, orig, H.ORIGINAL, "", address)
+                st.rerun()
+            if past:
+                pick = r2.selectbox("Earlier version", [v["version"] for v in past][::-1], key=f"home_past_{rk}",
+                                    format_func=lambda n: f"Version {n}")
+                if r3.button("Use this version", use_container_width=True, key=f"home_use_{rk}"):
+                    old = next(v for v in past if v["version"] == pick)
+                    _store(e, old["values"], H.EDITED, f"Back to version {pick}", address)
+                    st.rerun()
 
 
 def _candidate_map(geo, cands, chosen_id, attrs_all):
@@ -284,13 +432,30 @@ def render(ctx):
             or list(_SCN)[0]
     scenario = _SCN[scn_label]
 
-    fema = G.fema_flood_zone(float(attrs[attrs["id"].astype(int) == bid]["latitude"].iloc[0]),
-                             float(attrs[attrs["id"].astype(int) == bid]["longitude"].iloc[0]))
+    home_row = attrs[attrs["id"].astype(int) == bid].iloc[0]
+    fema = G.stored_flood_zone(home_row.get("FloodZone"))
+    if fema is None:
+        fema = G.fema_flood_zone(float(home_row["latitude"]), float(home_row["longitude"]))
+    edit = _edit_state(ctx, cfg, bid, home_row)
+    original_entry = loc_entry
+    if edit["use"]:
+        try:
+            loc_entry = H.rerun(loc_entry, bid, edit["use"]["values"], _curves())
+        except Exception as err:
+            st.error(f"The report could not be calculated with the corrected information, so it shows the original "
+                     f"data: {err}")
+            edit["use"] = None
     rep = R.build_report(loc_entry, cfg, bid, addr_text, scenario=scenario,
                          mobile_raise_only=bool(ctx.mobile_raise_only), fema=fema)
     if rep is None:
         st.error("No results for this building.")
         return
+    if edit["use"]:
+        rep["edited"] = {"when": H.when(edit["use"]["saved_at"]),
+                         "changes": H.changes(edit["original"], edit["use"]["values"])}
+        before = R.build_report(original_entry, cfg, bid, addr_text, scenario=scenario,
+                                mobile_raise_only=bool(ctx.mobile_raise_only), fema=fema)
+        rep["edited"]["damage_before"] = R.expected_damage(before)
     with t3:
         st.download_button("⬇️ Download PDF", data=R.render_pdf(rep),
                            file_name=f"ADAPT_report_{bid}.pdf", mime="application/pdf",
@@ -311,7 +476,10 @@ def render(ctx):
     body = f"<h3>1. House information</h3><div class='adapt-kv'>{kv}</div>"
     if R.shortfall_sentence(rep):
         body += f"<div class='adapt-callout'>{_html.escape(R.shortfall_sentence(rep))}</div>"
+    if R.edited_sentence(rep):
+        body += f"<div class='adapt-callout'>{_html.escape(R.edited_sentence(rep))}</div>"
     st.markdown(_CARD.format(body=body), unsafe_allow_html=True)
+    _edit_panel(edit, addr_text)
 
     # 2. Flood depths
     body = "<h3>2. Expected future flood depth above ground</h3>"

@@ -40,7 +40,27 @@ a validated port of the MATLAB pipeline `AAA___Main_v14.m`. MATLAB is no
 longer needed. Since December 2026 the engine adds a ground check: a year
 adds damage only when that year's maximum water level is above the ground
 elevation at the building (Run the model can switch it off to reproduce the
-MATLAB results). Tests: `python tests/test_ground_check.py` and
+MATLAB results).
+
+Since 28 December 2026 (engine 1.2) each building is scored in its own FEMA
+flood zone, and one-family homes use the US Army Corps of Engineers generic
+curves of 2000 and 2003, the curves of FEMA's benefit-cost analysis. Zones A,
+AE and X have no waves and use the same curves, so a home in zone X that floods
+in the model is scored like zone A. Homes in wave zones (Coastal A, V) use
+FEMA's 2011 expert-panel curves by foundation; every other building uses the
+Hazus default of its zone. `RunSettings(flood_zone="Coastal A",
+curve_set="FAST")` reproduces the earlier runs. Zones come from
+`tools/make_flood_zones.py`.
+
+My home lets residents correct their home's data (cost to rebuild, stories,
+basement, elevations...) and reruns the model for that home only
+(`adapt_core/home_edits.py`). Corrections are saved as new rows in a separate
+`HomeEdits_<location>` tab of the survey sheet (`docs/backend/home_edits.gs`
+must be added to the Apps Script once); the team's building rows and the
+inventory files are never changed, and the original can always be used again.
+
+Tests: `python tests/test_ground_check.py` and
+`python tests/test_zones_and_curves.py`, `python tests/test_home_edits.py` and
 `python tests/test_engine_vs_matlab.py` (MATLAB results kept in
 `tests/matlab_ref/`).
 
@@ -57,6 +77,7 @@ adapt_core/
   mapexport.py             publication-quality map export
   charts.py                shared Plotly builders
   fragility.py             FEMA/Hazus curve explorer
+  home_edits.py            My home: corrected home data, saved versions, rerun of one home
   ui.py                    theme, page header, cards, developer gate, location registry
   github_sync.py           publish files to the GitHub repo
   geocode.py               address geocoding (Nominatim, US Census), FEMA flood zone lookup
@@ -70,7 +91,7 @@ views/
   developer/               data.py, nsi_survey.py, curves.py, run_model.py
 docs/assistant_knowledge.md  what the assistant knows; edit when methods or pages change
 data/
-  _curves/                 FEMA/Hazus FAST tables (shared)
+  _curves/                 Army Corps generic curves and FEMA/Hazus FAST tables (shared)
   _survey/                 survey tool support data, e.g. <slug>_ground_3dep.csv (USGS 3DEP ground
                            per building for the ground-elevation flags; tools/make_ground_3dep.py)
   <Location>/              one folder per location (inputs + results, see below)
@@ -87,6 +108,7 @@ Inputs
   foundation_type, foundation_height, ground_elevation, structure_value, content_value,
   longitude, latitude, ...)
 - `DDD___<Slug>_MC_annual_max_waterlevels_P50.csv` and `_P90.csv`: `Year`, `MC_0001` ... `MC_1000`
+- `<Slug>_flood_zones.csv`: FEMA flood zone of every building (tools/make_flood_zones.py)
 - `<Slug>_osm_roads.json` (optional) saved OpenStreetMap roads for the Road map view
 
 Results (written by the engine)
@@ -126,7 +148,8 @@ the category totals no longer carry NaN.
 `python tests/test_engine_vs_matlab.py Pamunkey Shinnecock` compares the engine
 with the MATLAB bundles: for every building with identical inputs, all 23
 percentiles of every action match to machine precision. The test runs with the
-ground check off, which is the MATLAB v14 rule. The Pamunkey and Shinnecock
+ground check off, one Coastal A zone and the FAST curves, which are the MATLAB
+v14 rules. The Pamunkey and Shinnecock
 MATLAB results are kept in `tests/matlab_ref/`. The Mastic Beach MATLAB results
 (60 MB) are not copied there; they are in git history, in the commit before the
 21 December 2026 rerun.

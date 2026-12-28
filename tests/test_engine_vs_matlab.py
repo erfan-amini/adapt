@@ -8,6 +8,9 @@ No mitigation, Raise Utilities, WFP B and Elevate must match the MATLAB CSV
 to machine precision. WFP 1st is compared only for buildings the one-story
 rule does not touch, because the stored bundles predate v13/v14.
 
+MATLAB scored every building with the FAST defaults of the Coastal A zone, so
+the engine runs with flood_zone="Coastal A" and curve_set="FAST" here.
+
 MATLAB had no ground check, so the engine runs with it off here. Since the
 December 2026 reruns (ground check on) the MATLAB bundles live in
 tests/matlab_ref/<slug>/ (lookup, cumulative damage, metadata) and the test
@@ -43,7 +46,8 @@ def check(slug):
     w50 = pd.read_csv(os.path.join(folder, f"DDD___{slug}_MC_annual_max_waterlevels_P50.csv"))
     w90 = pd.read_csv(os.path.join(folder, f"DDD___{slug}_MC_annual_max_waterlevels_P90.csv"))
     res = E.run_location(nsi, w50, w90, cur, E.RunSettings(location=slug, bfe_ft=bfe, elev_min_shortfall_ft=shortfall,
-                                                            ground_check=False))
+                                                            ground_check=False,
+                                                            flood_zone="Coastal A", curve_set="FAST"))
     print("\n".join(res.summary_lines()))
 
     ref = pd.read_csv(os.path.join(ref_dir, f"{slug}_bldg_CumulativeDamage.csv"))

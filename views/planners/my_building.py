@@ -208,6 +208,9 @@ def _render_damage(ctx, df_buildings, loc_entry, location_name, occupancy_label,
                 provenance_bits.append(f"Building type: **{building_info['building_type']}**")
             if pd.notna(building_info.get('SOID')):
                 provenance_bits.append(f"Structural Occupancy ID: **{building_info['SOID']}**")
+            _fz = str(building_info.get('FloodZone') or '')
+            if _fz and _fz != 'nan':
+                provenance_bits.append(f"FEMA flood zone: **{_fz}**")
             if 'foundation_height' in building_info and pd.notna(building_info.get('foundation_height')):
                 provenance_bits.append(f"Foundation height: **{building_info['foundation_height']:.1f} ft**")
             if 'ground_elevation' in building_info and pd.notna(building_info.get('ground_elevation')):

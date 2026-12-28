@@ -46,6 +46,9 @@ are not used; the scenarios are computed from the "2017 NOAA SLR" sheet.
   10 ft); elevation shortfall 0. Elevation raises the first floor to 11 ft.
 - Run of 2026-11-21 with DFE 11 ft: 2,943 buildings below the DFE and offered
   elevation (2,448 with DFE 10 ft). Only the Elevate results changed.
+- Run of 2026-12-28 (engine 1.2): every building in its own FEMA flood zone
+  (`Gloucester_flood_zones.csv`, effective FEMA map) and Army Corps curves for
+  one-family homes. Inputs and settings are unchanged.
 - Present-day flood levels for the home report: MHHW 1.1 ft (NOAA station
   8637689, Yorktown USCG, 1983-2001 epoch), 10% 5.1 ft and 1% 8.8 ft (NACCS
   plus Int-High rise 2020 to 2025). No monthly level yet.

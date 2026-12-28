@@ -12,7 +12,7 @@ from adapt_core import config as C
 from adapt_core import ui
 from adapt_core.bundle import bundle_folder_for_slug, bundle_status
 from adapt_core.engine import (DamageCurves, RunSettings, run_location, write_bundle, bundle_files,
-                               single_event_damage, ENGINE_VERSION, ACTION_NAMES)
+                               read_flood_zones, single_event_damage, ENGINE_VERSION, ACTION_NAMES)
 from adapt_core.github_sync import github_config, publish_files
 from adapt_core.helpers import fmt_money_short
 
@@ -84,7 +84,9 @@ def render(ctx):
     # ---- inputs check -----------------------------------------------------
     missing = [status[k]["file"] for k in ("nsi", "wl_p50", "wl_p90") if not status[k]["exists"]]
     curves_ok = all(os.path.exists(os.path.join(C.CURVES_DIR, f)) for f in
-                    ("flBldgStructDmgFinal.csv", "flBldgStructDmgFn.csv", "flBldgContDmgFinal.csv", "flBldgContDmgFn.csv"))
+                    ("army_corps_generic.csv", "flBldgStructDmgFinal.csv", "flBldgStructDmgFn.csv",
+                     "flBldgContDmgFinal.csv", "flBldgContDmgFn.csv"))
+    zones = read_flood_zones(folder, slug)
     k1, k2, k3, k4 = st.columns(4)
     with k1:
         ui.kpi("Inventory", "ready" if status["nsi"]["exists"] else "missing", status["nsi"]["file"])
@@ -92,7 +94,8 @@ def render(ctx):
         ui.kpi("Water levels", "ready" if status["wl_p50"]["exists"] and status["wl_p90"]["exists"] else "missing",
                "P50 and P90 Monte Carlo CSVs")
     with k3:
-        ui.kpi("Curve tables", "ready" if curves_ok else "missing", "FEMA/Hazus FAST")
+        ui.kpi("Curves and zones", "ready" if curves_ok and zones is not None else "missing",
+               "Army Corps and Hazus curves, FEMA zone per building")
     with k4:
         ui.kpi("Current results", "present" if status["metadata"]["exists"] else "none",
                f"written {_dt.datetime.fromtimestamp(status['metadata']['mtime']):%Y-%m-%d}" if status["metadata"]["exists"] else "")
@@ -113,7 +116,12 @@ def render(ctx):
         e, f, g, h = st.columns([1, 1, 1, 2])
         fb = g.number_input("Freeboard (ft above the BFE)", value=C.freeboard_ft(cfg), step=0.5, min_value=0.0,
                             help="DFE = BFE + freeboard. Elevation raises the first floor to the DFE.")
-        zone = e.selectbox("Flood zone (curve set)", ["A", "V", "Riverine"], index=0)
+        zone = e.selectbox("Flood zone", [C.ZONE_FROM_MAP, "AE", "Coastal A", "VE"],
+                           index=0 if zones is not None else 1,
+                           format_func=lambda z: "FEMA map (each building's own)" if z == C.ZONE_FROM_MAP
+                           else f"{z} for every building",
+                           help="Zones come from <Slug>_flood_zones.csv (tools/make_flood_zones.py). A, AE and X have "
+                                "no waves and use the same curves; Coastal A and V use FEMA's wave curves.")
         occf = f.selectbox("Buildings to run", ["ALL", "RES", "NONRES"], index=0)
         years_txt = h.text_input("Target years", value=", ".join(str(y) for y in (cfg.get("target_years")
                                                                                    or C.TARGET_YEARS_DEFAULT)),
@@ -124,6 +132,11 @@ def render(ctx):
                              help="Without it, a home with a basement takes damage from water that stays below "
                                   "its ground, because the FAST basement curves start 4 ft below the first floor. "
                                   "Turn it off only to reproduce the MATLAB (v14) results.")
+        cset = st.radio("Damage curves for one-family homes", [C.CURVE_SET_ARMY_CORPS, C.CURVE_SET_FAST], horizontal=True,
+                        format_func=lambda c: "US Army Corps of Engineers, 2000 and 2003 (as in FEMA's benefit-cost "
+                        "analysis)" if c == C.CURVE_SET_ARMY_CORPS else "FAST/Hazus defaults",
+                        help="Other buildings always use the Hazus defaults of their zone. FAST with Coastal A for "
+                             "every building reproduces the runs made before 28 December 2026.")
         st.caption(f"Reporting flag RESTRICT_MANUF_LOC = {int(bool(cfg.get('restrict_manuf', False)))} "
                    "(the RES2/RES4 retrofit restriction itself is occupancy-driven and always applied).")
         go_ = st.form_submit_button("▶️ Run the model", type="primary")
@@ -137,7 +150,7 @@ def render(ctx):
         settings = RunSettings(location=slug, bfe_ft=float(bfe), elev_min_shortfall_ft=float(short),
                                freeboard_ft=float(fb),
                                restrict_manuf_loc=bool(cfg.get("restrict_manuf", False)),
-                               one_story_add_story=bool(add_story), flood_zone=zone,
+                               one_story_add_story=bool(add_story), flood_zone=zone, curve_set=cset,
                                util_repl_usd=float(util), story_h_ft=float(story),
                                target_years=target_years, occupancy_filter=occf,
                                ground_check=bool(gcheck))
@@ -149,7 +162,7 @@ def render(ctx):
 
             def _prog(i, n, msg):
                 bar.progress(min(1.0, i / max(1, n)), text=msg)
-            result = run_location(nsi, w50, w90, curves, settings, progress=_prog)
+            result = run_location(nsi, w50, w90, curves, settings, progress=_prog, zones=zones)
             bar.progress(1.0, text="Done")
         except Exception as e:
             bar.empty()
@@ -235,6 +248,10 @@ def render(ctx):
                     for k in ("nsi", "wl_p50", "wl_p90"):
                         with open(status[k]["path"], "rb") as fh:
                             files[f"data/{slug}/{status[k]['file']}"] = fh.read()
+                    zp = os.path.join(folder, f"{slug}_flood_zones.csv")
+                    if os.path.exists(zp):
+                        with open(zp, "rb") as fh:
+                            files[f"data/{slug}/{slug}_flood_zones.csv"] = fh.read()
                     if os.path.exists(C.LOCATIONS_FILE):
                         with open(C.LOCATIONS_FILE, "rb") as fh:
                             files["data/locations.json"] = fh.read()
@@ -268,6 +285,7 @@ def _single_building_check(ctx, slug, cfg):
     fh = d2.number_input("Foundation height (ft)", value=1.5, step=0.5, key="sb_fh")
     sv = d3.number_input("Structure value ($)", value=250000.0, step=10000.0, key="sb_sv")
     cv = d4.number_input("Content value ($)", value=125000.0, step=10000.0, key="sb_cv")
+    zn = st.selectbox("FEMA flood zone", ["AE", "X", "Coastal A", "VE"], key="sb_zone")
     try:
         cur = _curves()
     except Exception as e:
@@ -276,12 +294,13 @@ def _single_building_check(ctx, slug, cfg):
     rows = []
     for a in ACTION_NAMES:
         r = single_event_damage(occ, ftype, nst, g, fh, wl, a, sv, cv, cur, float(cfg.get("bfe_ft", 8.0)),
-                                float(cfg.get("elev_min_shortfall_ft", 2.0)), freeboard_ft=C.freeboard_ft(cfg))
+                                float(cfg.get("elev_min_shortfall_ft", 2.0)), freeboard_ft=C.freeboard_ft(cfg), flood_zone=zn)
         if "error" in r:
             st.error(f"{r['error']} for SOID {r['soid']}")
             return
         rows.append({"Action": C.ACTION_LABELS.get(a, a), "Damage": fmt_money_short(r["total_usd"]),
                      "Saving vs no mitigation": fmt_money_short(r["baseline_usd"] - r["total_usd"])})
     st.caption(f"SOID {r['soid']} · FFE {r['ffe_ft']:.2f} ft · depth above first floor {r['depth_ft']:.2f} ft · "
-               f"elevation eligible: {'yes' if r['elevation_eligible'] else 'no'}")
+               f"elevation eligible: {'yes' if r['elevation_eligible'] else 'no'} · "
+               f"curve: {cur.describe(r['struct_curve'])}")
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)

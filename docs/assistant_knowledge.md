@@ -87,7 +87,8 @@ and name at the top of the sidebar returns to the landing page.
   (now Hamilton and Howard Beach), it flags ground elevations against USGS 3DEP
   1 m lidar: red = placeholder value (0, 0.33 or 3.82 ft), purple = more than
   4 ft below 3DEP, yellow = 2 to 4 ft below 3DEP.
-- Fragility curves: the FEMA/Hazus depth-damage curves by occupancy.
+- Fragility curves: which depth-damage curve each building type is scored
+  with, by FEMA zone, and the FEMA/Hazus curve library.
 - Run the model: runs the damage and adaptation model for a community, shows
   QA, missing values, saves the result bundle, zips it, and can publish it
   to GitHub so the live app redeploys.
@@ -107,15 +108,37 @@ and name at the top of the sidebar returns to the landing page.
   official projections (New York State projections for the New York sites;
   NOAA 2017 Intermediate-High and High for the Virginia sites).
   They include tides, storm surge and sea-level rise.
-- Damage: FEMA Hazus depth-damage functions (FAST tables) give the share of
-  structure and content value lost for a given water depth above the first
-  floor (curve points from -4 to +24 ft). Damage per year = share x value.
+- Flood zones (since 28 December 2026): every building has its own FEMA flood
+  zone, read from the FEMA map (National Flood Hazard Layer; for Hamilton and
+  Howard Beach the 2015 preliminary map, which has the BFE the city uses).
+  Before, all buildings were scored in one zone with waves of 1.5 to 3 ft
+  ("Coastal A"). A, AE and X have waves under 1.5 ft. A home that is in zone X
+  today but floods in the model is scored like zone A: still water, no waves.
+  Coastal A is the part of an AE zone on the water side of FEMA's Limit of
+  Moderate Wave Action. The zones are today's: the map does not show how the
+  wave area moves inland as the sea rises.
+- Damage: depth-damage curves give the share of structure and content value
+  lost for a given water depth above the first floor. Damage per year = share
+  x value. Curves since 28 December 2026:
+  - One-family homes without waves (zones A, AE, X): US Army Corps of
+    Engineers generic curves (Economic Guidance Memoranda 01-03, year 2000, for
+    homes without a basement, and 04-01, year 2003, with a basement). FEMA's
+    benefit-cost analysis uses the same curves. They count damage from 2 ft
+    below the first floor (8 ft below it with a basement). The contents curves
+    are a percent of the structure value; contents are worth half the
+    structure value here, so twice the percent is applied to the contents.
+  - One-family homes with waves (Coastal A, V): FEMA's 2011 expert-panel
+    curves for the home's foundation (slab, wall, or open foundation).
+  - Other buildings (two-family homes, apartments, manufactured homes,
+    businesses): the FEMA/Hazus default curve of their zone (FAST tables).
+  Before, one-family homes used older flood-insurance curves (claims from 1978
+  to 1998) or the 2011 wave curves.
   Ground check (since December 2026): a year adds damage only when that
   year's maximum water level is above the ground elevation at the building.
-  The curves for homes with a basement start 4 ft below the first floor, so
+  The curves for homes with a basement start several feet below the first floor, so
   without the check a basement home would take damage from water that never
   reaches its ground (Philip Orton raised this in November 2026). All five
-  communities were rerun with it on 21 December 2026.
+  communities were rerun on 28 December 2026 with the zones and curves above.
   Cumulative damage through a horizon year (for example 2040) = the sum of
   yearly damages from 2025 through that year, for each of the 1,000
   simulated futures. Reported statistics are percentiles across those
@@ -183,7 +206,9 @@ Each community has a folder data/<Slug>/ with the inputs (NSI inventory
 xlsx, Monte Carlo water levels for P50 and P90) and the results written by
 the model (metadata, building lookup, per-building cumulative damage
 percentiles by year, action and scenario, category counts, skipped
-buildings). data/_curves/ holds the FEMA/Hazus curve tables.
+buildings) and the FEMA zone of every building (<Slug>_flood_zones.csv, made
+by tools/make_flood_zones.py). data/_curves/ holds the Army Corps curves
+(army_corps_generic.csv) and the FEMA/Hazus tables.
 data/locations.json holds per-community settings edited in the Developer
 module. Model: adapt_core/engine.py, a validated port of the MATLAB script
 AAA___Main_v14.m (all 23 percentiles of every action match to machine

@@ -21,9 +21,26 @@ Inputs per location
         (+ longitude, latitude, address ... passed through to the lookup)
     Monte Carlo annual-maximum water levels for P50 and P90 sea-level rise
         Year, MC_0001 ... MC_1000  (ft NAVD88)
-    FEMA/Hazus FAST curve tables
+    FEMA flood zone at every building
+        <LOC>_flood_zones.csv (tools/make_flood_zones.py)
+    Depth-damage curves
+        army_corps_generic.csv: US Army Corps of Engineers generic curves for
+        one-family homes (EGM 01-03, 2000, no basement; EGM 04-01, 2003, with
+        basement)
+        FEMA/Hazus FAST tables for every other building and for wave zones:
         flBldgStructDmgFinal.csv, flBldgStructDmgFn.csv,
         flBldgContDmgFinal.csv,   flBldgContDmgFn.csv
+
+Flood zones and curves (engine 1.2, December 2026). Before, every building
+was scored in one zone ("Coastal A", waves of 1.5 to 3 ft) with the FAST
+defaults. Now each building has its own FEMA zone, and the curve follows it:
+    A, AE, X (no waves)   one-family homes: Army Corps generic curves
+                          other buildings: Hazus default (riverine column)
+    Coastal A, V (waves)  one-family homes: FEMA expert-panel curve for the
+                          foundation (BCA Flood Module report, July 2025, Table 2)
+                          other buildings: Hazus default (Coastal A or V column)
+RunSettings(curve_set="FAST", flood_zone="Coastal A") reproduces the runs
+made before this change.
 
 Outputs (the bundle the app reads)
     <LOC>_metadata.csv, <LOC>_bldg_lookup.csv, <LOC>_bldg_CumulativeDamage.csv,
@@ -43,12 +60,19 @@ import pandas as pd
 from adapt_core.config import (ACTION_NAMES, ACTION_CODES, SCENARIOS, SCENARIO_LABELS,
                                PERCENTILES, TARGET_YEARS_DEFAULT, FLOOD_ZONE_DEFAULT,
                                UTIL_REPL_USD_DEFAULT, STORY_H_FT_DEFAULT, Y_NOW,
-                               FREEBOARD_FT_DEFAULT, ELEV_MIN_SHORTFALL_FT_DEFAULT)
+                               FREEBOARD_FT_DEFAULT, ELEV_MIN_SHORTFALL_FT_DEFAULT,
+                               ZONE_FROM_MAP, CURVE_SET_ARMY_CORPS, CURVE_SET_FAST, CURVE_SET_DEFAULT)
 
-ENGINE_VERSION = "python-1.1 (port of AAA___Main_v14.m, plus ground check)"
+ENGINE_VERSION = "python-1.2 (FEMA zone per building, Army Corps curves)"
 
 DEPTHS = np.arange(-4, 25, dtype=float)             # 29 curve points, ft above first floor
 DEPTH_COLS = [f"m{abs(d)}" if d < 0 else f"p{d}" for d in range(-4, 25)]
+CORPS_DEPTH_COLS = [f"m{abs(d)}" if d < 0 else f"p{d}" for d in range(-8, 17)]   # the Army Corps tables
+# The Army Corps contents curves are a percent of the STRUCTURE value. The
+# inventory holds a contents value equal to half the structure value for
+# one-family homes, so the curve is divided by 0.5 and applied to the contents
+# value. Hazus stores the same curves this way (functions 45 to 47).
+CORPS_CONTENTS_RATIO = 0.5
 PCT_ARR = np.array(PERCENTILES, dtype=float)
 PCT_HDR = [f"P{p:02d}" for p in PERCENTILES]
 
@@ -59,8 +83,20 @@ IX_BASE, IX_RAISE, IX_WFPB, IX_ELEV, IX_WFP1 = (ACTION_NAMES.index(a) for a in
 # ---------------------------------------------------------------------------
 # Damage curves
 # ---------------------------------------------------------------------------
+def zone_class(flood_zone):
+    """'wave V', 'wave A' or 'still' for a FEMA zone name. A, AE, AH, AO, X and
+    unknown zones have waves under 1.5 ft and use the still-water curves."""
+    z = str(flood_zone).strip().upper()
+    if z.startswith("V") or "COASTAL V" in z:
+        return "wave V"
+    if "COASTAL A" in z:
+        return "wave A"
+    return "still"
+
+
 class DamageCurves:
-    """The four FAST tables plus a per-SOID cache of (struct, content) curves."""
+    """The Army Corps generic curves, the four FAST tables, and a cache of the
+    (structure, contents) curve pairs already looked up."""
 
     def __init__(self, folder):
         self.folder = folder
@@ -70,19 +106,14 @@ class DamageCurves:
         self.cfn = pd.read_csv(os.path.join(folder, "flBldgContDmgFn.csv"))
         self.smap["SOccupId"] = self.smap["SOccupId"].astype(str).str.strip()
         self.cmap["SOccupId"] = self.cmap["SOccupId"].astype(str).str.strip()
+        self.corps = pd.read_csv(os.path.join(folder, "army_corps_generic.csv"))
         self._cache = {}
         self.warnings = []
 
     @staticmethod
     def zone_column(flood_zone):
-        z = str(flood_zone).strip().upper()
-        if z in ("A", "AE", "AH", "AO") or "COASTAL A" in z:
-            return "HazardCA"
-        if z in ("V", "VE") or "COASTAL V" in z:
-            return "HazardCV"
-        if z == "R" or "RIVERINE" in z:
-            return "HazardR"
-        return "HazardCA"
+        """FAST/Hazus column for a FEMA zone."""
+        return {"wave V": "HazardCV", "wave A": "HazardCA", "still": "HazardR"}[zone_class(flood_zone)]
 
     def _row_curve(self, fn_table, id_col, fn_id):
         r = fn_table[fn_table[id_col] == fn_id]
@@ -91,13 +122,13 @@ class DamageCurves:
         r = r.iloc[0]
         return np.array([float(r[c]) if c in fn_table.columns else 0.0 for c in DEPTH_COLS])
 
-    def get(self, soid, flood_zone=FLOOD_ZONE_DEFAULT):
-        """Return (struct_curve, content_curve, struct_fn_id, content_fn_id).
-        struct_curve is None when the SOID has no curve."""
-        key = (soid, str(flood_zone).upper())
+    def get(self, soid, flood_zone="AE"):
+        """FAST/Hazus default: (struct_curve, content_curve, struct_fn_id,
+        content_fn_id). struct_curve is None when the SOID has no curve."""
+        key = (soid, self.zone_column(flood_zone))
         if key in self._cache:
             return self._cache[key]
-        hz = self.zone_column(flood_zone)
+        hz = key[1]
         s = self.smap[(self.smap.SOccupId == soid) & (self.smap[hz] == 1)]
         struct = None
         sid = None
@@ -116,6 +147,70 @@ class DamageCurves:
         out = (struct, cont, sid, cid)
         self._cache[key] = out
         return out
+
+    def _corps(self, soid):
+        """Army Corps generic pair for a one-family SOID (R1 + story + basement),
+        on a grid from -8 to 24 ft (flat above 16 ft, the end of the tables)."""
+        story = {"1": "1", "2": "2", "3": "2", "S": "S"}[soid[2]]
+        cid = f"COE-{story}{soid[3]}"
+        if cid not in self._cache:
+            t = self.corps[self.corps.curve_id == cid].set_index("part")
+            pair = []
+            for part, k in (("structure", 1.0), ("contents", 1.0 / CORPS_CONTENTS_RATIO)):
+                v = t.loc[part, CORPS_DEPTH_COLS].to_numpy(dtype=float) * k
+                pair.append(np.minimum(np.concatenate([v, np.full(8, v[-1])]), 100.0))
+            self._cache[cid] = (pair[0], pair[1], cid, cid)
+        return self._cache[cid]
+
+    @staticmethod
+    def wave_curve_name(foundation_type, foundation_height_ft):
+        """FEMA BCA Flood Module report (July 2025), Table 2: the expert-panel
+        curve for a one-family home in a Coastal A or V zone."""
+        f = str(foundation_type).strip().upper()
+        try:
+            h = float(foundation_height_ft)
+        except (TypeError, ValueError):
+            h = 0.0
+        h = h if np.isfinite(h) else 0.0
+        if f in ("S", "F"):
+            return "slab"
+        if f in ("P", "I"):                                 # open foundation, no obstruction
+            return "Elevated (Open)+%dft" % (2 if h < 4 else 4 if h < 6 else 6 if h < 8 else 8 if h < 10
+                                             else 10 if h < 12 else 12)
+        return "Wall 2ft" if h <= 2 else "Wall 3ft"         # basement, crawl space, solid wall
+
+    def _wave(self, foundation_type, foundation_height_ft):
+        name = self.wave_curve_name(foundation_type, foundation_height_ft)
+        key = ("wave", name)
+        if key not in self._cache:
+            got = []
+            for t, col in ((self.sfn, "BldgDmgFnId"), (self.cfn, "ContDmgFnId")):
+                r = t[t.Source.str.contains("BCAR") & (t.Occupancy.str.strip() == "RES1")
+                      & t.Description.str.contains(f"all floors, {name} ", regex=False)]
+                got.append(int(r[col].iloc[0]))
+            self._cache[key] = (self._row_curve(self.sfn, "BldgDmgFnId", got[0]),
+                                self._row_curve(self.cfn, "ContDmgFnId", got[1]), got[0], got[1])
+        return self._cache[key]
+
+    def select(self, soid, flood_zone="AE", foundation_type="", foundation_height_ft=0.0,
+               curve_set=CURVE_SET_DEFAULT):
+        """The curve pair one building is scored with. Same return as `get`."""
+        if curve_set == CURVE_SET_ARMY_CORPS and str(soid).startswith("R1"):
+            if zone_class(flood_zone) == "still":
+                return self._corps(soid)
+            return self._wave(foundation_type, foundation_height_ft)
+        return self.get(soid, flood_zone)
+
+    def describe(self, fn_id, part="structure"):
+        """Readable name of a curve id returned by `get` or `select`."""
+        if fn_id is None:
+            return "none"
+        if isinstance(fn_id, str):
+            r = self.corps[(self.corps.curve_id == fn_id) & (self.corps.part == part)].iloc[0]
+            return f"Army Corps {'2003' if r['basement'] == 'B' else '2000'}: {r['home_type']}"
+        t, col = (self.sfn, "BldgDmgFnId") if part == "structure" else (self.cfn, "ContDmgFnId")
+        r = t[t[col] == fn_id]
+        return f"Hazus {fn_id}: {r.Source.iloc[0]}, {r.Description.iloc[0]}" if len(r) else f"Hazus {fn_id}"
 
 
 # ---------------------------------------------------------------------------
@@ -205,10 +300,17 @@ def can_add_story(soid):
 # ---------------------------------------------------------------------------
 # Core damage transform (compute_building_damages_vectorized)
 # ---------------------------------------------------------------------------
+def _grid(curve):
+    """Depths (ft above the first floor) of a curve: -4 to 24 for the FAST
+    tables, -8 to 24 for the Army Corps curves."""
+    return DEPTHS if len(curve) == 29 else np.arange(25 - len(curve), 25, dtype=float)
+
+
 def _pct_on_curve(curve, depths_raw):
-    d = np.clip(depths_raw, -4.0, 24.0)
-    p = np.interp(d, DEPTHS, curve)
-    p = np.where(depths_raw <= -4.0, 0.0, p)
+    g = _grid(curve)
+    d = np.clip(depths_raw, g[0], 24.0)
+    p = np.interp(d, g, curve)
+    p = np.where(depths_raw <= g[0], 0.0, p)
     p = np.where(depths_raw >= 24.0, curve[-1], p)
     return np.clip(p, 0.0, 100.0)
 
@@ -230,10 +332,10 @@ def building_damages(WL, FFE, BFE, H, util_cost, struct_val, cont_val, struct_cu
     FFE_elevated = BFE + float(freeboard_ft)
     elev_eligible = FFE < (FFE_elevated - elev_min_shortfall_ft)
 
-    dmg_at_0 = (np.interp(0.0, DEPTHS, struct_curve) / 100.0) * struct_val + \
-               (np.interp(0.0, DEPTHS, cont_curve) / 100.0) * cont_val
-    dmg_at_H = (np.interp(H, DEPTHS, struct_curve) / 100.0) * struct_val + \
-               (np.interp(H, DEPTHS, cont_curve) / 100.0) * cont_val
+    dmg_at_0 = (np.interp(0.0, _grid(struct_curve), struct_curve) / 100.0) * struct_val + \
+               (np.interp(0.0, _grid(cont_curve), cont_curve) / 100.0) * cont_val
+    dmg_at_H = (np.interp(H, _grid(struct_curve), struct_curve) / 100.0) * struct_val + \
+               (np.interp(H, _grid(cont_curve), cont_curve) / 100.0) * cont_val
 
     depths = WL - FFE
     base = (_pct_on_curve(struct_curve, depths) / 100.0) * struct_val + \
@@ -283,13 +385,13 @@ def building_damages(WL, FFE, BFE, H, util_cost, struct_val, cont_val, struct_cu
 def single_event_damage(occupancy, foundation_type, num_stories, ground_elevation_ft,
                         foundation_height_ft, water_level_ft, action, structure_value,
                         content_value, curves: DamageCurves, bfe_ft, elev_min_shortfall_ft=ELEV_MIN_SHORTFALL_FT_DEFAULT,
-                        flood_zone=FLOOD_ZONE_DEFAULT, util_cost=UTIL_REPL_USD_DEFAULT,
+                        flood_zone="AE", util_cost=UTIL_REPL_USD_DEFAULT,
                         story_h_ft=STORY_H_FT_DEFAULT, one_story_add_story=True,
-                        freeboard_ft=FREEBOARD_FT_DEFAULT, ground_check=True):
+                        freeboard_ft=FREEBOARD_FT_DEFAULT, ground_check=True, curve_set=CURVE_SET_DEFAULT):
     """Damage of one building for one water level and one action (the FFF
     estimator). `action` is an ACTION_NAMES entry. Returns a dict."""
     soid, fb = nsi_to_soid(occupancy, foundation_type, num_stories)
-    sc, cc, sid, cid = curves.get(soid, flood_zone)
+    sc, cc, sid, cid = curves.select(soid, flood_zone, foundation_type, foundation_height_ft, curve_set)
     if sc is None:
         return {"soid": soid, "total_usd": np.nan, "error": "no_damage_curve"}
     FFE = float(ground_elevation_ft) + float(foundation_height_ft)
@@ -305,7 +407,7 @@ def single_event_damage(occupancy, foundation_type, num_stories, ground_elevatio
     return {"soid": soid, "ffe_ft": FFE, "depth_ft": float(water_level_ft) - FFE,
             "total_usd": float(D[ai, 0, 0]), "baseline_usd": float(D[IX_BASE, 0, 0]),
             "elevation_eligible": bool(FFE < bfe_ft + float(freeboard_ft) - elev_min_shortfall_ft),
-            "occupancy_fallback": fb}
+            "occupancy_fallback": fb, "struct_curve": sid, "content_curve": cid}
 
 
 # ---------------------------------------------------------------------------
@@ -319,7 +421,8 @@ class RunSettings:
     freeboard_ft: float = FREEBOARD_FT_DEFAULT       # DFE = BFE + freeboard_ft
     restrict_manuf_loc: bool = False                # reporting only (v14: rule is occupancy-driven)
     one_story_add_story: bool = True
-    flood_zone: str = FLOOD_ZONE_DEFAULT
+    flood_zone: str = FLOOD_ZONE_DEFAULT            # "FEMA map" = each building's own zone, or one zone for all
+    curve_set: str = CURVE_SET_DEFAULT              # "Army Corps" | "FAST"
     util_repl_usd: float = UTIL_REPL_USD_DEFAULT
     story_h_ft: float = STORY_H_FT_DEFAULT
     target_years: list = field(default_factory=lambda: list(TARGET_YEARS_DEFAULT))
@@ -359,6 +462,11 @@ class RunResult:
             f"{s.bfe_ft + s.freeboard_ft - s.elev_min_shortfall_ft:g} ft. "
             + ("Ground check on: damage only in years when the water is above the ground."
                if s.ground_check else "Ground check off (MATLAB v14 rule)."),
+            ("Flood zone: each building's own, from the FEMA map ("
+             + ", ".join(f"{k} {v:,}" for k, v in self.bldg_lookup["FloodZone"].value_counts().items()) + "). "
+             if s.flood_zone == ZONE_FROM_MAP else f"Flood zone: {s.flood_zone} for every building. ")
+            + ("Curves: Army Corps 2000/2003 for one-family homes, FEMA expert panel in wave zones, Hazus defaults "
+               "for other buildings." if s.curve_set == CURVE_SET_ARMY_CORPS else "Curves: FAST/Hazus defaults."),
             f"Run time {self.elapsed_s:.1f} s ({ENGINE_VERSION}).",
         ]
 
@@ -393,9 +501,11 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
                  curves: DamageCurves, settings: RunSettings, progress=None,
                  nsi_passthrough_cols=("longitude", "latitude", "address", "year_built",
                                        "area", "building_type", "number_of_stories",
-                                       "foundation_type", "foundation_height")) -> RunResult:
+                                       "foundation_type", "foundation_height"), zones=None) -> RunResult:
     """Run the full pipeline for one location. `progress(i, n, msg)` is called
-    periodically so a UI can show a bar."""
+    periodically so a UI can show a bar. `zones`: DataFrame with BuildingID and
+    flood_zone (see `read_flood_zones`), needed when settings.flood_zone is
+    "FEMA map". A flood_zone column in the inventory overrides it."""
     t0 = time.time()
     s = settings
     T = _norm_nsi(nsi)
@@ -423,6 +533,23 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
     elif s.occupancy_filter == "NONRES":
         T = T[~is_res_all]
     T = T.reset_index(drop=True)
+
+    # FEMA zone of every building
+    if s.flood_zone == ZONE_FROM_MAP:
+        if zones is None and "flood_zone" not in T.columns:
+            raise ValueError("No FEMA flood zones for this location. Run tools/make_flood_zones.py, or choose one "
+                             "zone for every building.")
+        zmap = {} if zones is None else dict(zip(zones["BuildingID"], zones["flood_zone"].fillna("").astype(str)))
+        zone_of = [str(zmap.get(i, "")).strip() for i in T["id"]]
+        if "flood_zone" in T.columns:
+            own = T["flood_zone"].fillna("").astype(str).str.strip()
+            zone_of = [o or z for o, z in zip(own, zone_of)]
+        n_unknown = sum(1 for z in zone_of if not z)
+        if n_unknown:
+            warnings.append(f"{n_unknown} building(s) have no FEMA zone on file and were scored without waves "
+                            "(zone A curves). Rerun tools/make_flood_zones.py after adding buildings.")
+    else:
+        zone_of = [s.flood_zone] * len(T)
 
     WL = {"50th-percentile": W50, "90th-percentile": W90}
     masks = [years <= y for y in target_years]
@@ -469,7 +596,7 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
         soid, fb = nsi_to_soid(occ, ft, nst)
         if fb:
             fallback.append((bid, i + 1, occ, soid, "RES1"))
-        sc, cc, sid, cid = curves.get(soid, s.flood_zone)
+        sc, cc, sid, cid = curves.select(soid, zone_of[i], ft, fh, s.curve_set)
         if sc is None:
             skipped.append((bid, i + 1, occ, soid, "no_damage_curve"))
             continue
@@ -507,6 +634,7 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
             "ManufRestriction": int(manuf), "OccupancyFallback": int(fb),
             "ElevationEligible": int(elev_elig),
             "OneStoryAddStory": int(one_story and add_ok and not manuf),
+            "FloodZone": zone_of[i], "StructureCurve": sid, "ContentCurve": cid,
         })
 
     n_proc = len(look)
@@ -540,7 +668,7 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
         "TARGET_YEARS", "TARGET_YEAR_LABELS", "ACTIONS", "ACTION_NAMES", "SCENARIOS", "SCENARIO_LABELS",
         "PERCENTILES", "RESTRICT_MANUF_LOC", "ELEV_MIN_SHORTFALL_FT", "ONE_STORY_ADD_STORY",
         "FLOOD_ZONE", "UTIL_REPL_USD", "STORY_H_FT", "OCCUPANCY_FILTER", "ENGINE", "RUN_DATE",
-        "N_MC", "MC_YEARS", "n_missing_value", "GROUND_CHECK"],
+        "N_MC", "MC_YEARS", "n_missing_value", "GROUND_CHECK", "CURVE_SET"],
         "Value": [
         s.location, f"{s.bfe_ft:g}", f"{s.freeboard_ft:g}", f"{s.bfe_ft + s.freeboard_ft:g}", str(n_proc), str(n_res), str(n_nonres), str(len(fallback)),
         ", ".join(str(y) for y in target_years), ", ".join(str(y) for y in target_years),
@@ -549,13 +677,19 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
         f"{s.elev_min_shortfall_ft:g}", str(int(bool(s.one_story_add_story))),
         s.flood_zone, f"{s.util_repl_usd:g}", f"{s.story_h_ft:g}", s.occupancy_filter, ENGINE_VERSION,
         _dt.datetime.now().strftime("%Y-%m-%d %H:%M"), str(nM), f"{int(years.min())}-{int(years.max())}",
-        str(len(missing_vals)), str(int(bool(s.ground_check)))]})
+        str(len(missing_vals)), str(int(bool(s.ground_check))), s.curve_set]})
 
     warnings.extend(curves.warnings)
     return RunResult(settings=s, metadata=meta, bldg_lookup=lk, bldg_cumdmg=bc, categories=cat_df,
                      skipped=sk, occupancy_fallback=fb_df, missing_values=mv, elapsed_s=time.time() - t0,
                      n_processed=n_proc, n_res=n_res, n_nonres=n_nonres, n_years=nY, n_mc=nM,
                      year_range=(int(years.min()), int(years.max())), warnings=sorted(set(warnings)))
+
+
+def read_flood_zones(folder, slug):
+    """The location's FEMA zone file, or None when it has none."""
+    p = os.path.join(folder, f"{slug}_flood_zones.csv")
+    return pd.read_csv(p, keep_default_na=False, dtype={"flood_zone": str}) if os.path.exists(p) else None
 
 
 def bundle_files(result: RunResult, slug: str) -> dict:
