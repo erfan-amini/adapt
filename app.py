@@ -15,11 +15,31 @@ when its page runs. Otherwise a fresh visit to a page URL such as /maps
 reaches the browser before the page list does, and Streamlit shows a
 "Page not found" dialog.
 """
+import glob
 import importlib
+import os
+import sys
 
 import streamlit as st
 
-from adapt_core import config as C     # light: paths and constants only
+
+def _drop_old_code():
+    """After a push, Streamlit Cloud has the new files but can keep some of the
+    old modules in memory, and pages then fail or mix old and new code. When a
+    program file changed since the modules were loaded, forget them all, so this
+    run imports the new ones."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    files = [f for d in ("adapt_core", "views") for f in glob.glob(os.path.join(here, d, "**", "*.py"), recursive=True)]
+    code = hash(tuple(sorted((f, os.stat(f).st_mtime_ns) for f in files)))
+    if getattr(sys, "_adapt_code", None) != code:
+        for name in [m for m in list(sys.modules) if m.split(".")[0] in ("adapt_core", "views")]:
+            sys.modules.pop(name, None)
+        sys._adapt_code = code
+
+
+_drop_old_code()
+
+from adapt_core import config as C     # noqa: E402  light: paths and constants only
 
 st.set_page_config(
     page_title=f"{C.APP_NAME} | Flood Risk Tool",
