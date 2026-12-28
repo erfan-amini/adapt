@@ -10,6 +10,8 @@ import requests
 import streamlit as st
 
 from adapt_core import config as C
+from adapt_core import home_edits as H
+from adapt_core import inventory
 from adapt_core import ui
 from adapt_core.bundle import bundle_folder_for_slug, bundle_status
 from adapt_core.engine import DamageCurves, ENGINE_VERSION, nsi_to_soid
@@ -180,6 +182,74 @@ def _sheet_csv_url(url_or_id, gid):
     return f"https://docs.google.com/spreadsheets/d/{sid}/export?format=csv&gid={gid}"
 
 
+def _home_edits_tab(slug, cfg, folder):
+    """The project team approves or turns down what owners changed in My home."""
+    ss = st.session_state
+    st.caption("Corrections that owners saved in My home. An approved correction goes into the next community run "
+               "(Run the model). One that is not approved only changes that owner's own report.")
+    key = ss.get("survey_key")
+    if not key:
+        st.info("Open the app with the project password to see the saved corrections.")
+        return
+    loc = H.survey_location(slug, cfg)
+    c1, c2 = st.columns([0.6, 0.4], vertical_alignment="bottom")
+    who = c1.text_input("Your name (kept with your decision)", key="home_reviewer", max_chars=80)
+    if c2.button("🔄 Load the saved corrections", key=f"he_load_{slug}", use_container_width=True):
+        try:
+            ss[f"_home_edits_{slug}"] = H.list_versions(loc, key)
+        except H.BackendError as e:
+            ss.pop(f"_home_edits_{slug}", None)
+            st.warning(str(e))
+    vers = ss.get(f"_home_edits_{slug}")
+    if vers is None:
+        return
+
+    def decide(v, decision):
+        try:
+            H.review_version(loc, v["id"], v["version"], decision, who, key)
+            ss[f"_home_edits_{slug}"] = H.list_versions(loc, key)
+        except H.BackendError as e:
+            ss["_home_edit_error"] = str(e)
+
+    if ss.get("_home_edit_error"):
+        st.error(ss.pop("_home_edit_error"))
+    todo = H.waiting(vers)
+    st.markdown(f"**Waiting for a decision: {len(todo)}**")
+    for v in todo:
+        with st.container(border=True):
+            st.markdown(f"**{v['address'] or 'No address'}** · NSI {v['id']} · version {v['version']} · "
+                        f"{H.when(v['saved_at'])}")
+            if v["status"] == H.ORIGINAL:
+                st.markdown("The owner went back to the original information.")
+            else:
+                st.dataframe(pd.DataFrame([{"What": a, "Now": b, "Owner's number": c}
+                                           for a, b, c in H.changes(v["before"], v["values"])]),
+                             hide_index=True, use_container_width=True)
+            if v["note"]:
+                st.caption(f"Source given by the owner: {v['note']}")
+            b1, b2, _ = st.columns([1, 1, 2])
+            b1.button("✅ Approve", key=f"he_ok_{slug}_{v['id']}_{v['version']}", type="primary",
+                      use_container_width=True, on_click=decide, args=(v, H.APPROVED))
+            b2.button("Do not use", key=f"he_no_{slug}_{v['id']}_{v['version']}", use_container_width=True,
+                      on_click=decide, args=(v, H.REJECTED))
+    done = [v for v in vers if v["review"]]
+    if done:
+        st.markdown(f"**Decided: {len(done)}**")
+        st.dataframe(pd.DataFrame([{
+            "Address": v["address"], "NSI": v["id"], "Version": v["version"], "Decision": v["review"],
+            "By": v["reviewer"], "Date": H.when(v["reviewed_at"]),
+            "Changes": "; ".join(f"{a} {c}" for a, _, c in H.changes(v["before"], v["values"]))} for v in done]),
+            hide_index=True, use_container_width=True)
+    ready, used = H.approved_table(vers), inventory.read_approved(folder, slug)
+    have = {(int(r.ID), int(r.version)) for r in used.itertuples()} if used is not None else set()
+    want = {(int(r.ID), int(r.version)) for r in ready.itertuples()}
+    if want != have:
+        st.warning("The approved corrections are not all in the community results yet. Go to **Run the model**, run "
+                   "this community, then save or publish the results.")
+    elif want:
+        st.success(f"All {len(want)} approved correction(s) are in the community results.")
+
+
 # ---------------------------------------------------------------------------
 # page
 # ---------------------------------------------------------------------------
@@ -288,7 +358,9 @@ def render(ctx):
               "wl_p90": "Water levels P90 (high-end SLR)", "metadata": "Results: metadata",
               "lookup": "Results: building lookup", "cumdmg": "Results: per-building cumulative damage",
               "categories": "Results: category totals", "skipped": "Results: skipped buildings",
-              "roads": "OpenStreetMap roads (Road maps page)"}
+              "roads": "OpenStreetMap roads (Road maps page)", "zones": "FEMA flood zone of every building",
+              "wear": "Share of the rebuild cost NSI kept after wear",
+              "home_edits": "Approved home edits in the last run (only when there are any)"}
     rows = [{"File": labels[k], "Name": v["file"], "Present": "✅" if v["exists"] else "❌",
              "Size": _fmt_size(v["size"]), "Modified": _fmt_time(v["mtime"])} for k, v in status.items()]
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
@@ -306,8 +378,10 @@ def render(ctx):
     # ---- building inventory ---------------------------------------------
     st.subheader("Building inventory (NSI)")
     curves = _curves_or_none(ENGINE_VERSION)
-    t_up, t_sheet, t_edit, t_val = st.tabs(["⬆️ Upload a file", "📄 Pull from Google Sheet", "✏️ View and edit",
-                                            "🏙 Building values (MOCEJ)"])
+    st.caption("Structure and content values in this file are NSI's values after wear. The model divides them by the "
+               f"share NSI kept (`{slug}_nsi_wear.csv`) to get the cost to rebuild, the value FEMA uses.")
+    t_up, t_sheet, t_edit, t_val, t_home = st.tabs(["⬆️ Upload a file", "📄 Pull from Google Sheet", "✏️ View and edit",
+                                                    "🏙 Building values (MOCEJ)", "🏡 Home edits"])
 
     with t_up:
         st.caption("Accepted: .xlsx or .csv with columns " + ", ".join(NSI_REQUIRED) +
@@ -392,6 +466,9 @@ def render(ctx):
         from views.developer import values as _values
         _values.render_tab(slug, cfg, status["nsi"]["path"], status["nsi"]["exists"],
                            lambda df: _save_nsi(df, folder, slug))
+
+    with t_home:
+        _home_edits_tab(slug, cfg, folder)
 
     # ---- water levels -----------------------------------------------------
     st.subheader("Monte Carlo water levels")

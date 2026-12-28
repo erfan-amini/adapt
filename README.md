@@ -52,12 +52,21 @@ Hazus default of its zone. `RunSettings(flood_zone="Coastal A",
 curve_set="FAST")` reproduces the earlier runs. Zones come from
 `tools/make_flood_zones.py`.
 
+Since engine 1.3 (28 December 2026) the building value is the cost to rebuild, NSI's
+value before wear, as in FEMA's benefit-cost analysis. The inventory files still hold NSI's value
+after wear; `adapt_core/inventory.py` divides it by the share NSI kept
+(`<Slug>_nsi_wear.csv`, from `tools/make_nsi_wear.py`) when the model runs and
+when the pages load. Run the model can switch back to the value after wear.
+
 My home lets residents correct their home's data (cost to rebuild, stories,
 basement, elevations...) and reruns the model for that home only
 (`adapt_core/home_edits.py`). Corrections are saved as new rows in a separate
 `HomeEdits_<location>` tab of the survey sheet (`docs/backend/home_edits.gs`
 must be added to the Apps Script once); the team's building rows and the
 inventory files are never changed, and the original can always be used again.
+The project team approves corrections on Data and settings > Home edits. The next
+run of that community uses the approved ones and saves them, without address or
+note, as `<Slug>_approved_home_edits.csv`.
 
 Tests: `python tests/test_ground_check.py` and
 `python tests/test_zones_and_curves.py`, `python tests/test_home_edits.py` and
@@ -77,7 +86,8 @@ adapt_core/
   mapexport.py             publication-quality map export
   charts.py                shared Plotly builders
   fragility.py             FEMA/Hazus curve explorer
-  home_edits.py            My home: corrected home data, saved versions, rerun of one home
+  home_edits.py            My home: corrected home data, saved versions, rerun of one home, team approval
+  inventory.py             the inventory as the model reads it: value before wear, approved corrections
   ui.py                    theme, page header, cards, developer gate, location registry
   github_sync.py           publish files to the GitHub repo
   geocode.py               address geocoding (Nominatim, US Census), FEMA flood zone lookup
@@ -109,6 +119,8 @@ Inputs
   longitude, latitude, ...)
 - `DDD___<Slug>_MC_annual_max_waterlevels_P50.csv` and `_P90.csv`: `Year`, `MC_0001` ... `MC_1000`
 - `<Slug>_flood_zones.csv`: FEMA flood zone of every building (tools/make_flood_zones.py)
+- `<Slug>_nsi_wear.csv`: share of the rebuild cost NSI kept after wear (tools/make_nsi_wear.py)
+- `<Slug>_approved_home_edits.csv` (optional): owner corrections used in the last run
 - `<Slug>_osm_roads.json` (optional) saved OpenStreetMap roads for the Road map view
 
 Results (written by the engine)

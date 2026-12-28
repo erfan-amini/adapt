@@ -61,9 +61,10 @@ from adapt_core.config import (ACTION_NAMES, ACTION_CODES, SCENARIOS, SCENARIO_L
                                PERCENTILES, TARGET_YEARS_DEFAULT, FLOOD_ZONE_DEFAULT,
                                UTIL_REPL_USD_DEFAULT, STORY_H_FT_DEFAULT, Y_NOW,
                                FREEBOARD_FT_DEFAULT, ELEV_MIN_SHORTFALL_FT_DEFAULT,
-                               ZONE_FROM_MAP, CURVE_SET_ARMY_CORPS, CURVE_SET_FAST, CURVE_SET_DEFAULT)
+                               ZONE_FROM_MAP, CURVE_SET_ARMY_CORPS, CURVE_SET_FAST, CURVE_SET_DEFAULT,
+                               VALUE_AFTER_WEAR, VALUE_BEFORE_WEAR)
 
-ENGINE_VERSION = "python-1.2 (FEMA zone per building, Army Corps curves)"
+ENGINE_VERSION = "python-1.3 (value before wear, FEMA zone per building, Army Corps curves)"
 
 DEPTHS = np.arange(-4, 25, dtype=float)             # 29 curve points, ft above first floor
 DEPTH_COLS = [f"m{abs(d)}" if d < 0 else f"p{d}" for d in range(-4, 25)]
@@ -428,6 +429,8 @@ class RunSettings:
     target_years: list = field(default_factory=lambda: list(TARGET_YEARS_DEFAULT))
     occupancy_filter: str = "ALL"                   # ALL | RES | NONRES
     ground_check: bool = True                       # damage only when the water is above the ground
+    value_basis: str = VALUE_AFTER_WEAR             # what the inventory passed in holds (adapt_core/inventory.py)
+    n_home_edits: int = 0                           # homes with an approved owner correction in that inventory
 
 
 @dataclass
@@ -467,6 +470,9 @@ class RunResult:
              if s.flood_zone == ZONE_FROM_MAP else f"Flood zone: {s.flood_zone} for every building. ")
             + ("Curves: Army Corps 2000/2003 for one-family homes, FEMA expert panel in wave zones, Hazus defaults "
                "for other buildings." if s.curve_set == CURVE_SET_ARMY_CORPS else "Curves: FAST/Hazus defaults."),
+            ("Building value: cost to rebuild (NSI before wear)." if s.value_basis == VALUE_BEFORE_WEAR else
+             "Building value: NSI after wear.")
+            + (f" {s.n_home_edits:,} home(s) with an approved owner correction." if s.n_home_edits else ""),
             f"Run time {self.elapsed_s:.1f} s ({ENGINE_VERSION}).",
         ]
 
@@ -668,7 +674,7 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
         "TARGET_YEARS", "TARGET_YEAR_LABELS", "ACTIONS", "ACTION_NAMES", "SCENARIOS", "SCENARIO_LABELS",
         "PERCENTILES", "RESTRICT_MANUF_LOC", "ELEV_MIN_SHORTFALL_FT", "ONE_STORY_ADD_STORY",
         "FLOOD_ZONE", "UTIL_REPL_USD", "STORY_H_FT", "OCCUPANCY_FILTER", "ENGINE", "RUN_DATE",
-        "N_MC", "MC_YEARS", "n_missing_value", "GROUND_CHECK", "CURVE_SET"],
+        "N_MC", "MC_YEARS", "n_missing_value", "GROUND_CHECK", "CURVE_SET", "VALUE_BASIS", "N_HOME_EDITS"],
         "Value": [
         s.location, f"{s.bfe_ft:g}", f"{s.freeboard_ft:g}", f"{s.bfe_ft + s.freeboard_ft:g}", str(n_proc), str(n_res), str(n_nonres), str(len(fallback)),
         ", ".join(str(y) for y in target_years), ", ".join(str(y) for y in target_years),
@@ -677,7 +683,8 @@ def run_location(nsi: pd.DataFrame, wl_p50: pd.DataFrame, wl_p90: pd.DataFrame,
         f"{s.elev_min_shortfall_ft:g}", str(int(bool(s.one_story_add_story))),
         s.flood_zone, f"{s.util_repl_usd:g}", f"{s.story_h_ft:g}", s.occupancy_filter, ENGINE_VERSION,
         _dt.datetime.now().strftime("%Y-%m-%d %H:%M"), str(nM), f"{int(years.min())}-{int(years.max())}",
-        str(len(missing_vals)), str(int(bool(s.ground_check))), s.curve_set]})
+        str(len(missing_vals)), str(int(bool(s.ground_check))), s.curve_set,
+        s.value_basis, str(int(s.n_home_edits))]})
 
     warnings.extend(curves.warnings)
     return RunResult(settings=s, metadata=meta, bldg_lookup=lk, bldg_cumdmg=bc, categories=cat_df,

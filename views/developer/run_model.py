@@ -9,6 +9,8 @@ import pandas as pd
 import streamlit as st
 
 from adapt_core import config as C
+from adapt_core import home_edits as H
+from adapt_core import inventory
 from adapt_core import ui
 from adapt_core.bundle import bundle_folder_for_slug, bundle_status
 from adapt_core.engine import (DamageCurves, RunSettings, run_location, write_bundle, bundle_files,
@@ -27,6 +29,18 @@ def _read_inputs(status):
     w50 = pd.read_csv(status["wl_p50"]["path"])
     w90 = pd.read_csv(status["wl_p90"]["path"])
     return nsi, w50, w90
+
+
+def _approved_edits(slug, cfg, folder):
+    """Owner corrections the team approved: from the sheet, or the last run's file when it cannot be read."""
+    key = st.session_state.get("survey_key")
+    if key:
+        try:
+            return H.approved_table(H.list_versions(H.survey_location(slug, cfg), key))
+        except H.BackendError as e:
+            st.warning(f"The approved home edits could not be read, so this run uses those of the last run. {e}")
+    old = inventory.read_approved(folder, slug)
+    return old if old is not None else H.approved_table([])
 
 
 def _existing_totals(folder, slug):
@@ -137,6 +151,16 @@ def render(ctx):
                         "analysis)" if c == C.CURVE_SET_ARMY_CORPS else "FAST/Hazus defaults",
                         help="Other buildings always use the Hazus defaults of their zone. FAST with Coastal A for "
                              "every building reproduces the runs made before 28 December 2026.")
+        vbasis = st.radio("Building value", [C.VALUE_BEFORE_WEAR, C.VALUE_AFTER_WEAR], horizontal=True,
+                          disabled=not status["wear"]["exists"],
+                          index=0 if status["wear"]["exists"] else 1,
+                          format_func=lambda v: "Cost to rebuild, NSI before wear (as in FEMA's benefit-cost analysis)"
+                          if v == C.VALUE_BEFORE_WEAR else "NSI after wear",
+                          help="NSI's structure value is the rebuild cost less wear. The share it kept for each building "
+                               "is in <Slug>_nsi_wear.csv. Runs before 28 December 2026 used the value after wear.")
+        use_edits = st.checkbox("Use the home edits that the project team approved", value=True,
+                                help="Owners' corrections approved on Data and settings > Home edits. They are read "
+                                     "from the project's sheet when the run starts.")
         st.caption(f"Reporting flag RESTRICT_MANUF_LOC = {int(bool(cfg.get('restrict_manuf', False)))} "
                    "(the RES2/RES4 retrofit restriction itself is occupancy-driven and always applied).")
         go_ = st.form_submit_button("▶️ Run the model", type="primary")
@@ -155,8 +179,11 @@ def render(ctx):
                                target_years=target_years, occupancy_filter=occf,
                                ground_check=bool(gcheck))
         bar = st.progress(0.0, text="Reading inputs…")
+        edits = _approved_edits(slug, cfg, folder) if use_edits else None
         try:
             nsi, w50, w90 = _read_inputs(status)
+            nsi, settings.value_basis, settings.n_home_edits = inventory.prepare(
+                nsi, folder, slug, vbasis, use_edits=use_edits, edits=edits)
             curves = _curves(ENGINE_VERSION)
             curves.warnings.clear()
 
@@ -169,6 +196,7 @@ def render(ctx):
             st.exception(e)
             return
         ss["run_result"] = result
+        ss["run_edits"] = edits
         ss["run_slug_done"] = slug
         ss["run_saved"] = False
 
@@ -224,6 +252,7 @@ def render(ctx):
         if st.button("💾 Save results to this app", type="primary", key="run_save",
                      help=f"Writes the bundle to data/{slug}/ and replaces the current results. The pages reload automatically."):
             written = write_bundle(result, folder, slug)
+            inventory.write_approved(ss.get("run_edits"), folder, slug)
             ss["run_saved"] = True
             st.success(f"Wrote {len(written)} files to data/{slug}/.")
             st.cache_data.clear()
@@ -244,14 +273,16 @@ def render(ctx):
             include_inputs = st.checkbox("Include inputs (inventory, water levels, settings)", value=True, key="pub_inputs")
             if st.button("☁️ Publish to GitHub", key="run_pub", type="primary"):
                 files = {f"data/{slug}/{n}": t for n, t in bundle_files(result, slug).items()}
+                if ss.get("run_edits") is not None:         # part of the results: the pages read it with them
+                    files[f"data/{slug}/{slug}_approved_home_edits.csv"] = ss["run_edits"].to_csv(index=False)
                 if include_inputs:
                     for k in ("nsi", "wl_p50", "wl_p90"):
                         with open(status[k]["path"], "rb") as fh:
                             files[f"data/{slug}/{status[k]['file']}"] = fh.read()
-                    zp = os.path.join(folder, f"{slug}_flood_zones.csv")
-                    if os.path.exists(zp):
-                        with open(zp, "rb") as fh:
-                            files[f"data/{slug}/{slug}_flood_zones.csv"] = fh.read()
+                    for k in ("zones", "wear"):
+                        if status[k]["exists"]:
+                            with open(status[k]["path"], "rb") as fh:
+                                files[f"data/{slug}/{status[k]['file']}"] = fh.read()
                     if os.path.exists(C.LOCATIONS_FILE):
                         with open(C.LOCATIONS_FILE, "rb") as fh:
                             files["data/locations.json"] = fh.read()

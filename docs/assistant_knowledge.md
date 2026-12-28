@@ -47,8 +47,9 @@ and name at the top of the sidebar returns to the landing page.
   building the same house again today, not the sale price or the tax value.
   Every save is a new version kept with the address in the project's sheet
   (project password needed; without it the changes last until the page is
-  closed), and the original can be used again at any time. Community totals
-  and maps keep the project's data; they do not use these corrections.
+  closed), and the original can be used again at any time. A correction goes
+  into the community totals and maps only after the project team approves it
+  (Developer > Data and settings > Home edits) and runs the community again.
 - Neighborhood maps: flood risk summarized by hexagon (about 160 m across by
   default, adjustable). Hexagons with fewer than 2 buildings are hidden so
   no single home can be read off the map; the number of buildings in a hexagon is not shown. Measures: share of homes with
@@ -98,6 +99,8 @@ and name at the top of the sidebar returns to the landing page.
   4 ft below 3DEP, yellow = 2 to 4 ft below 3DEP.
 - Fragility curves: which depth-damage curve each building type is scored
   with, by FEMA zone, and the FEMA/Hazus curve library.
+- Data and settings also has the "Home edits" tab, where the project team
+  approves or turns down the corrections owners saved in My home.
 - Run the model: runs the damage and adaptation model for a community, shows
   QA, missing values, saves the result bundle, zips it, and can publish it
   to GitHub so the live app redeploys.
@@ -110,7 +113,16 @@ and name at the top of the sidebar returns to the landing page.
   RES3 multi-family, COM commercial), number of stories, basement or not,
   foundation type and height, ground elevation, first-floor elevation
   (FFE = ground elevation + foundation height), structure value and content
-  value (NSI depreciated replacement cost).
+  value.
+- Building value (since 28 December 2026): the cost to rebuild the building
+  today, as FEMA's benefit-cost analysis asks. It is NSI's value before wear
+  (construction cost per sq ft times floor area). NSI's own structure value is
+  after wear: at Pamunkey, Shinnecock, Mastic Beach and Gloucester NSI kept 80%,
+  in Hamilton and Howard Beach the share depends on age and census tract
+  (median 82%). The model divides by that share; contents go up by the same
+  factor. Earlier results used the value after wear, so damage was about a
+  fifth lower. It is not the sale price and not the tax value. Prices are those
+  of the NSI release: 2025 for Hamilton and Howard Beach, older for the rest.
 - Water levels: 1,000 Monte Carlo simulations of the annual maximum water
   level for every year from 2025 to 2100, under two sea-level-rise
   scenarios: median (50th percentile) and high (90th percentile) of the
@@ -216,7 +228,8 @@ xlsx, Monte Carlo water levels for P50 and P90) and the results written by
 the model (metadata, building lookup, per-building cumulative damage
 percentiles by year, action and scenario, category counts, skipped
 buildings) and the FEMA zone of every building (<Slug>_flood_zones.csv, made
-by tools/make_flood_zones.py). data/_curves/ holds the Army Corps curves
+by tools/make_flood_zones.py) and the share of the rebuild cost NSI kept
+(<Slug>_nsi_wear.csv, made by tools/make_nsi_wear.py). data/_curves/ holds the Army Corps curves
 (army_corps_generic.csv) and the FEMA/Hazus tables.
 data/locations.json holds per-community settings edited in the Developer
 module. Model: adapt_core/engine.py, a validated port of the MATLAB script

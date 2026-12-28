@@ -285,7 +285,7 @@ def house_lines(rep):
         lines.append(("FEMA flood zone", z))
     lines.append(("BFE used in this report", f"{rep['bfe_ft']:g} ft"))
     if rep["structure_value"] is not None:
-        lines.append(("Building value used", money(rep["structure_value"])))
+        lines.append(("Building value used (cost to rebuild)", money(rep["structure_value"])))
     return lines
 
 

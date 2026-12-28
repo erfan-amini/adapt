@@ -13,6 +13,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 from types import SimpleNamespace
 
+from adapt_core import inventory
+from adapt_core.config import VALUE_AFTER_WEAR
 from adapt_core.helpers import (parse_filename, convert_floodplain_status, is_residential,
                                  _ABOVE_DFE_STATUS_STRINGS, _BASEMENT_FOUNDATION_CODES)
 
@@ -237,7 +239,10 @@ def load_bundle(data_folder, location_slug, file_sig=None):
                 continue
 
     # 2. NSI (271 rows incl. the building that gets skipped - joined later)
-    nsi = pd.read_excel(join(f'DDD___{location_slug}___NSI.xlsx'))
+    # Same value basis and approved owner corrections as the run (adapt_core/inventory.py).
+    nsi, _, _ = inventory.prepare(pd.read_excel(join(f'DDD___{location_slug}___NSI.xlsx')), data_folder,
+                                  location_slug, metadata.get('VALUE_BASIS') or VALUE_AFTER_WEAR,
+                                  use_edits=str(metadata.get('N_HOME_EDITS') or '0') != '0')
 
     # 3. Building lookup (270 rows - only buildings that were actually analyzed)
     lookup = pd.read_csv(join(f'{location_slug}_bldg_lookup.csv'))
@@ -601,6 +606,8 @@ def load_data_from_folder(data_folder="."):
             _sig = tuple(
                 (os.path.getmtime(p), os.path.getsize(p))
                 for p in [meta_path] + [os.path.join(data_folder, r) for r in required]
+                + [q for q in (inventory.wear_path(data_folder, slug), inventory.edits_path(data_folder, slug))
+                   if os.path.exists(q)]
             )
         except OSError:
             _sig = None
@@ -676,6 +683,9 @@ def bundle_status(folder, slug):
         'wl_p50': f'DDD___{slug}_MC_annual_max_waterlevels_P50.csv',
         'wl_p90': f'DDD___{slug}_MC_annual_max_waterlevels_P90.csv',
         'roads': f'{slug}_osm_roads.json',
+        'zones': f'{slug}_flood_zones.csv',
+        'wear': f'{slug}_nsi_wear.csv',
+        'home_edits': f'{slug}_approved_home_edits.csv',
     }
     out = {}
     for k, n in names.items():

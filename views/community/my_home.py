@@ -58,7 +58,8 @@ def _edit_state(ctx, cfg, bid, row):
             with st.spinner("Checking for saved corrections to this home..."):
                 e["versions"] = H.read_versions(e["location"], bid, ss["survey_key"])
             last = e["versions"][-1] if e["versions"] else None
-            e["use"] = last if last and last["status"] == H.EDITED else None
+            # Approved corrections are already part of the community data.
+            e["use"] = last if last and last["status"] == H.EDITED and H.changes(e["original"], last["values"]) else None
         except H.BackendError as err:
             e["sheet"] = str(err)
     ss["home_edit"] = e
@@ -73,7 +74,7 @@ def _store(e, values, status, note, address):
         saved = True
     except H.BackendError as err:
         v = {"version": len(e["versions"]) + 1, "saved_at": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
-             "status": status, "note": note, "values": dict(values)}
+             "status": status, "note": note, "values": dict(values), "review": ""}
         saved, e["sheet"] = False, str(err)
     e["versions"].append(v)
     e["use"] = v if status == H.EDITED else None
@@ -91,7 +92,8 @@ def _edit_panel(e, address):
     with st.expander("✏️ Is something wrong? Correct your home's information", expanded=False):
         st.caption("Change what is wrong and press the button. The report is calculated again for your home only. "
                    "The original information is always kept, so you can go back to it. Saving keeps your address and "
-                   "these numbers in the project's data sheet.")
+                   "these numbers in the project's data sheet. If the project team approves them, the community "
+                   "results use them too.")
         rk = f"{e['id']}_{len(e['versions'])}"
         code = H.type_code(cur["occupancy_type"])
         types = list(H.HOME_TYPES) + ([] if code in H.HOME_TYPES else [code])
@@ -104,7 +106,8 @@ def _edit_panel(e, address):
                                  help="What it would cost to build the same house again with today's labor and "
                                       "materials. A contractor's estimate or the dwelling coverage on your insurance "
                                       "policy is a good source. Do not use the sale price or the tax value: they "
-                                      "include the land. The number shown is ADAPT's own estimate, after wear.")
+                                      "include the land. The number shown is the estimate of the National Structure "
+                                      "Inventory: construction cost per sq ft times the floor area.")
             is_half = abs((cur["content_value"] or 0.0) - (cur["structure_value"] or 0.0) / 2) < 1.0
             half = b.checkbox("Set the contents to half of the rebuild cost (standard)", value=is_half)
             cont = b.number_input("Contents ($), used when the box is not ticked", min_value=0.0, step=1000.0,
@@ -161,12 +164,14 @@ def _edit_panel(e, address):
         # versions
         if e["versions"]:
             st.markdown("**Saved versions**")
-            rows = [{"Version": "Original", "Date": "", "What changed": "The project's data",
+            rows = [{"Version": "Original", "Date": "", "What changed": "The project's data", "Project team": "",
                      "In use": "" if use else "✔"}]
+            team = {H.APPROVED: "approved", H.REJECTED: "not used"}
             for v in e["versions"]:
                 ch = "; ".join(f"{a} {c}" for a, _, c in H.changes(orig, v["values"])) if v["status"] == H.EDITED \
                     else "Went back to the original"
                 rows.append({"Version": str(v["version"]), "Date": H.when(v["saved_at"]), "What changed": ch,
+                             "Project team": team.get(v.get("review"), "not checked yet"),
                              "In use": "✔" if use and v["version"] == use["version"] else ""})
             st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
             past = [v for v in e["versions"] if v["status"] == H.EDITED and not (use and v["version"] == use["version"])]
@@ -480,6 +485,8 @@ def render(ctx):
     if R.edited_sentence(rep):
         body += f"<div class='adapt-callout'>{_html.escape(R.edited_sentence(rep))}</div>"
     st.markdown(_CARD.format(body=body), unsafe_allow_html=True)
+    if pd.notna(home_row.get("home_edit_version")) and not edit["use"]:
+        st.caption("This home uses information corrected by its owner and approved by the project team.")
     _edit_panel(edit, addr_text)
 
     # 2. Flood depths

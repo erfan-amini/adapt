@@ -75,6 +75,11 @@ FLOOD_ZONE_DEFAULT = ZONE_FROM_MAP
 CURVE_SET_ARMY_CORPS = "Army Corps"
 CURVE_SET_FAST = "FAST"
 CURVE_SET_DEFAULT = CURVE_SET_ARMY_CORPS
+# Building value: NSI's cost to rebuild (before wear, as in FEMA's benefit-cost
+# analysis) or NSI's depreciated value (after wear, runs before 28 Dec 2026).
+VALUE_BEFORE_WEAR = "before wear"
+VALUE_AFTER_WEAR = "after wear"
+VALUE_BASIS_DEFAULT = VALUE_BEFORE_WEAR
 UTIL_REPL_USD_DEFAULT = 20000.0
 STORY_H_FT_DEFAULT = 10.0
 # Freeboard above the BFE: DFE = BFE + freeboard. Elevation raises the first
