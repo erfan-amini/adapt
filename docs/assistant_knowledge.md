@@ -39,7 +39,16 @@ and name at the top of the sidebar returns to the landing page.
   report: house information, expected future flood depth above the ground,
   and cumulative damage by action for 2040 and 2055 (or the available
   horizons), with a PDF download. One home at a time; the address is not
-  stored.
+  stored, unless the person saves a correction.
+  "Is something wrong? Correct your home's information" lets the person change
+  the cost to rebuild, contents, home type, stories, basement, foundation,
+  first-floor height, ground elevation, year built and floor area, then runs
+  the model again for that home only. The cost to rebuild is the price of
+  building the same house again today, not the sale price or the tax value.
+  Every save is a new version kept with the address in the project's sheet
+  (project password needed; without it the changes last until the page is
+  closed), and the original can be used again at any time. Community totals
+  and maps keep the project's data; they do not use these corrections.
 - Neighborhood maps: flood risk summarized by hexagon (about 160 m across by
   default, adjustable). Hexagons with fewer than 2 buildings are hidden so
   no single home can be read off the map; the number of buildings in a hexagon is not shown. Measures: share of homes with

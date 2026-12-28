@@ -90,7 +90,8 @@ def _edit_panel(e, address):
         (st.success if e["msg"][0] == "ok" else st.warning)(e["msg"][1])
     with st.expander("✏️ Is something wrong? Correct your home's information", expanded=False):
         st.caption("Change what is wrong and press the button. The report is calculated again for your home only. "
-                   "The original information is always kept, so you can go back to it.")
+                   "The original information is always kept, so you can go back to it. Saving keeps your address and "
+                   "these numbers in the project's data sheet.")
         rk = f"{e['id']}_{len(e['versions'])}"
         code = H.type_code(cur["occupancy_type"])
         types = list(H.HOME_TYPES) + ([] if code in H.HOME_TYPES else [code])

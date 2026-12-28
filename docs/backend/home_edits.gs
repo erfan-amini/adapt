@@ -1,12 +1,13 @@
-// Home edits (ADAPT > My home). Add this block at the end of Code.gs in the
-// Apps Script project of the "NSI Survey Data" sheet, and add these two lines
-// in doPost, right after the line that handles action "read":
+// Home edits (ADAPT > My home). This block goes at the end of Code.gs in the
+// Apps Script project of the "NSI Survey Data" sheet, and these two lines go in
+// doPost, right after the line that handles action "auth" (the password is
+// already checked there):
 //
-//     if (action === "saveHomeEdit") return handleSaveHomeEdit(body.data, loc);
-//     if (action === "readHomeEdits") return handleReadHomeEdits(body.ID, loc);
+//     if (action === "saveHomeEdit") return handleSaveHomeEdit(body.data, body.location);
+//     if (action === "readHomeEdits") return handleReadHomeEdits(body.ID, body.location);
 //
 // Then Deploy > Manage deployments > edit > New version > Deploy (the URL stays
-// the same). doPost already checks the project password before any action.
+// the same). Installed 2026-12-28.
 //
 // Each community gets its own tab, HomeEdits_<location>, made on the first save.
 // Rows are only added, never changed or deleted, and Surveys_<location> is not
@@ -18,14 +19,28 @@ var HOME_EDIT_COLUMNS = ["version", "ID", "saved_at", "status", "occupancy_type"
 var HOME_EDIT_NUMBERS = ["number_of_stories", "foundation_height", "ground_elevation", "structure_value",
   "content_value", "year_built", "area"];
 
+var HOME_EDIT_LOCATIONS = VALID_LOCATIONS.concat(["gloucester"]);   // Gloucester has no survey tab
+
+function homeEditLocation(input) {
+  var loc = String(input || "").toLowerCase().replace(/[^a-z]/g, "");
+  if (HOME_EDIT_LOCATIONS.indexOf(loc) === -1) throw new Error("Unknown location: " + input);
+  return loc;
+}
+
 function getHomeEditsSheet(loc, create) {
-  var book = getSurveySheet(loc).getParent();
+  var book = SpreadsheetApp.getActiveSpreadsheet();
   var name = "HomeEdits_" + loc;
   var sheet = book.getSheetByName(name);
   if (!sheet && create) {
     sheet = book.insertSheet(name, book.getNumSheets());
     sheet.getRange(1, 1, 1, HOME_EDIT_COLUMNS.length).setValues([HOME_EDIT_COLUMNS]).setFontWeight("bold");
     sheet.setFrozenRows(1);
+    // Plain text for everything that is not a number, so an address or a date stays as sent.
+    for (var i = 0; i < HOME_EDIT_COLUMNS.length; i++) {
+      var c = HOME_EDIT_COLUMNS[i];
+      if (c !== "version" && HOME_EDIT_NUMBERS.indexOf(c) < 0)
+        sheet.getRange(2, i + 1, sheet.getMaxRows() - 1, 1).setNumberFormat("@");
+    }
   }
   return sheet;
 }
@@ -41,7 +56,8 @@ function homeEditNumber(v) {
   return isFinite(n) ? n : "";
 }
 
-function handleSaveHomeEdit(data, loc) {
+function handleSaveHomeEdit(data, location) {
+  var loc = homeEditLocation(location);
   data = data || {};
   var id = homeEditText(data.ID);
   if (!/^\d+$/.test(id)) return jsonResponse({ error: "Missing building ID" });
@@ -67,7 +83,8 @@ function handleSaveHomeEdit(data, loc) {
   }
 }
 
-function handleReadHomeEdits(id, loc) {
+function handleReadHomeEdits(id, location) {
+  var loc = homeEditLocation(location);
   id = String(id || "");
   var sheet = getHomeEditsSheet(loc, false);
   if (!sheet || sheet.getLastRow() < 2) return jsonResponse({ rows: [] });
