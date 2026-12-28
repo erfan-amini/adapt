@@ -7,11 +7,11 @@ import streamlit as st
 
 from adapt_core import config as C
 from adapt_core import ui
-from adapt_core.engine import DamageCurves, nsi_to_soid
+from adapt_core.engine import DamageCurves, ENGINE_VERSION, nsi_to_soid
 
 
 @st.cache_resource(show_spinner=False)
-def _curves():
+def _curves(version):              # version: a new engine must not get the old tables back
     return DamageCurves(C.CURVES_DIR)
 
 
@@ -44,7 +44,7 @@ def _assigned(ctx):
                ("army_corps_generic.csv", "flBldgStructDmgFinal.csv", "flBldgStructDmgFn.csv", "flBldgContDmgFinal.csv", "flBldgContDmgFn.csv")):
         st.warning(f"Curve tables not found in `{os.path.relpath(C.CURVES_DIR, C.APP_ROOT)}`.")
         return
-    cur = _curves()
+    cur = _curves(ENGINE_VERSION)
     rows = []
     g = attrs.copy()
     g["occupancy_type"] = g["occupancy_type"].astype(str)

@@ -18,7 +18,7 @@ from adapt_core.helpers import fmt_money_short
 
 
 @st.cache_resource(show_spinner=False)
-def _curves():
+def _curves(version):              # version: a new engine must not get the old tables back
     return DamageCurves(C.CURVES_DIR)
 
 
@@ -157,7 +157,7 @@ def render(ctx):
         bar = st.progress(0.0, text="Reading inputs…")
         try:
             nsi, w50, w90 = _read_inputs(status)
-            curves = _curves()
+            curves = _curves(ENGINE_VERSION)
             curves.warnings.clear()
 
             def _prog(i, n, msg):
@@ -287,7 +287,7 @@ def _single_building_check(ctx, slug, cfg):
     cv = d4.number_input("Content value ($)", value=125000.0, step=10000.0, key="sb_cv")
     zn = st.selectbox("FEMA flood zone", ["AE", "X", "Coastal A", "VE"], key="sb_zone")
     try:
-        cur = _curves()
+        cur = _curves(ENGINE_VERSION)
     except Exception as e:
         st.error(f"Curve tables unavailable: {e}")
         return

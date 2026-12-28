@@ -12,7 +12,7 @@ import streamlit as st
 from adapt_core import config as C
 from adapt_core import ui
 from adapt_core.bundle import bundle_folder_for_slug, bundle_status
-from adapt_core.engine import DamageCurves, nsi_to_soid
+from adapt_core.engine import DamageCurves, ENGINE_VERSION, nsi_to_soid
 
 NSI_REQUIRED = ["id", "occupancy_type", "number_of_stories", "foundation_type", "foundation_height",
                 "ground_elevation", "structure_value", "content_value"]
@@ -154,7 +154,7 @@ def validate_wl(df, label):
 
 
 @st.cache_resource(show_spinner=False)
-def _curves_or_none():
+def _curves_or_none(version):      # version: a new engine must not get the old tables back
     try:
         return DamageCurves(C.CURVES_DIR)
     except Exception:
@@ -305,7 +305,7 @@ def render(ctx):
 
     # ---- building inventory ---------------------------------------------
     st.subheader("Building inventory (NSI)")
-    curves = _curves_or_none()
+    curves = _curves_or_none(ENGINE_VERSION)
     t_up, t_sheet, t_edit, t_val = st.tabs(["⬆️ Upload a file", "📄 Pull from Google Sheet", "✏️ View and edit",
                                             "🏙 Building values (MOCEJ)"])
 

@@ -16,7 +16,7 @@ from adapt_core import geocode as G
 from adapt_core import home_edits as H
 from adapt_core import home_report as R
 from adapt_core import ui
-from adapt_core.engine import DamageCurves
+from adapt_core.engine import DamageCurves, ENGINE_VERSION
 from adapt_core.mapexport import _basemap_config
 
 _SCN = {"Median SLR": "50th-percentile", "High SLR (90th pct)": "90th-percentile"}
@@ -37,7 +37,7 @@ def _reset():
 
 
 @st.cache_resource(show_spinner=False)
-def _curves():
+def _curves(version):              # version: a new engine must not get the old tables back
     return DamageCurves(C.CURVES_DIR)
 
 
@@ -441,7 +441,7 @@ def render(ctx):
     original_entry = loc_entry
     if edit["use"]:
         try:
-            loc_entry = H.rerun(loc_entry, bid, edit["use"]["values"], _curves())
+            loc_entry = H.rerun(loc_entry, bid, edit["use"]["values"], _curves(ENGINE_VERSION))
         except Exception as err:
             st.error(f"The report could not be calculated with the corrected information, so it shows the original "
                      f"data: {err}")
