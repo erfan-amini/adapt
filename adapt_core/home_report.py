@@ -326,8 +326,11 @@ def elevate_sentence(rep):
     s = rep.get("shortfall_ft")
     if s is None or s <= 0.05:
         return ""
-    return (f"If you elevate the utilities or the home, it should be to at least {rep['dfe_ft']:.1f} ft above "
-            f"sea level, or {s:.1f} ft above the ground.")
+    txt = f"If you elevate the utilities or the home, it should be to at least {rep['dfe_ft']:.1f} ft above sea level"
+    up = None if rep.get("ground_ft") is None else rep["dfe_ft"] - rep["ground_ft"]
+    # Above the ground at the house, not above its lowest floor. A basement home can
+    # have its ground above the DFE: then the height above sea level is enough.
+    return txt + (f", or {up:.1f} ft above the ground." if up is not None and up > 0.05 else ".")
 
 
 # ---------------------------------------------------------------------------
