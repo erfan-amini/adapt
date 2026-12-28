@@ -119,6 +119,12 @@ def test_backend_problems_are_reported():
             Sheet.ready = True
 
 
+def test_changes_that_read_the_same_are_left_out():
+    v = {f: None for f in H.FIELDS} | {"occupancy_type": "RES1", "content_value": 101568.8, "foundation_height": 10.0}
+    w = {**v, "occupancy_type": "RES1-1SNB", "content_value": 101569.0, "foundation_height": 2.0}
+    assert H.changes(v, w) == [("First floor above the ground (ft)", "10.0", "2.0")]
+
+
 def test_height_above_the_ground():
     rep = {"dfe_ft": 11.0, "shortfall_ft": 3.9, "ground_ft": 5.6}         # lowest floor 7.1 ft
     assert R.elevate_sentence(rep).endswith("11.0 ft above sea level, or 5.4 ft above the ground.")

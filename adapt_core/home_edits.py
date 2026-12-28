@@ -106,8 +106,8 @@ def changes(before, after):
                 continue
         elif str(a or "").upper() == str(b or "").upper():
             continue
-        if f == "occupancy_type" and show(f, a) == show(f, b):
-            continue                      # a finer code only (RES1 -> RES1-2SNB); stories and basement say it
+        if show(f, a) == show(f, b):      # reads the same: cents, or a finer code (RES1 -> RES1-2SNB)
+            continue
         out.append((LABELS[f], show(f, a), show(f, b)))
     return out
 
